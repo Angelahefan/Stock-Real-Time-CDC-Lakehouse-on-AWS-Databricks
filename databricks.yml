@@ -1,1 +1,31 @@
-IyBEYXRhYnJpY2tzIEFzc2V0IEJ1bmRsZSDigJQgQVNYIDIwMCA1LW1pbnV0ZSBpbmRleCBsYWtlaG91c2UuCiMgUGhhc2UgMTogZGV2LW9ubHkgc2tlbGV0b24uIERlcGxveW1lbnQgd2lyaW5nIGlzIFBoYXNlIDcuCmJ1bmRsZToKICBuYW1lOiBhc3hfaW5kZXgKCmluY2x1ZGU6CiAgLSByZXNvdXJjZXMvKi55bWwKCnZhcmlhYmxlczoKICBlbnY6CiAgICBkZXNjcmlwdGlvbjogRGVwbG95bWVudCBlbnZpcm9ubWVudAogICAgZGVmYXVsdDogZGV2CiAgY2F0YWxvZzoKICAgIGRlc2NyaXB0aW9uOiBVbml0eSBDYXRhbG9nIGNhdGFsb2cKICAgIGRlZmF1bHQ6IGFzeF9kZXYKICBrYWZrYV9ib290c3RyYXA6CiAgICBkZXNjcmlwdGlvbjogS2Fma2EgYm9vdHN0cmFwIHNlcnZlcnMgKGZyb20gc2VjcmV0LCBuZXZlciBpbiB0aGlzIGZpbGUpCiAgICBkZWZhdWx0OiAiIgogIGFsZXJ0X2VtYWlsOgogICAgZGVzY3JpcHRpb246IEFsZXJ0IHJlY2lwaWVudAogICAgZGVmYXVsdDogIiIKCnRhcmdldHM6CiAgZGV2OgogICAgbW9kZTogZGV2ZWxvcG1lbnQKICAgIGRlZmF1bHQ6IHRydWUKICAgIHdvcmtzcGFjZToKICAgICAgaG9zdDogJHt3b3Jrc3BhY2UuaG9zdH0KICAgIHZhcmlhYmxlczoKICAgICAgZW52OiBkZXYKICAgICAgY2F0YWxvZzogYXN4X2Rldgo=
+# Databricks Asset Bundle — ASX 200 5-minute index lakehouse.
+# Phase 1: dev-only skeleton. Deployment wiring is Phase 7.
+bundle:
+  name: asx_index
+
+include:
+  - resources/*.yml
+
+variables:
+  env:
+    description: Deployment environment
+    default: dev
+  catalog:
+    description: Unity Catalog catalog
+    default: asx_dev
+  kafka_bootstrap:
+    description: Kafka bootstrap servers (from secret, never in this file)
+    default: ""
+  alert_email:
+    description: Alert recipient
+    default: ""
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: ${workspace.host}
+    variables:
+      env: dev
+      catalog: asx_dev
