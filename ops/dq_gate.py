@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBEUSBwdWJsaWNhdGlvbiBnYXRlIChibG9jayBkb3duc3RyZWFtIHB1Ymxpc2hpbmcgb24gY3JpdGljYWwgY2hlY2tzKS4KCkltcGxlbWVudGVkIGluIFBoYXNlIDQgKERhdGEgUXVhbGl0eSkuCiIiIgoKCmRlZiBtYWluKCkgLT4gTm9uZToKICAgICIiIkVudHJ5cG9pbnQuIFJhaXNlcyBOb3RJbXBsZW1lbnRlZEVycm9yIHVudGlsIFBoYXNlIDQuIiIiCiAgICByYWlzZSBOb3RJbXBsZW1lbnRlZEVycm9yKCJkcV9nYXRlIGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDQgKERhdGEgUXVhbGl0eSkiKQoKCmlmIF9fbmFtZV9fID09ICJfX21haW5fXyI6CiAgICBtYWluKCkK
+"""Phase 1 stub: DQ publication gate (block downstream publishing on critical checks).
+
+Implemented in Phase 4 (Data Quality).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 4."""
+    raise NotImplementedError("dq_gate is implemented in Phase 4 (Data Quality)")
+
+
+if __name__ == "__main__":
+    main()
