@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBRdWFyYW50aW5lIHJldmlldyBhbmQgcmVwcm9jZXNzaW5nLgoKSW1wbGVtZW50ZWQgaW4gUGhhc2UgNCAoRGF0YSBRdWFsaXR5KS4KIiIiCgoKZGVmIG1haW4oKSAtPiBOb25lOgogICAgIiIiRW50cnlwb2ludC4gUmFpc2VzIE5vdEltcGxlbWVudGVkRXJyb3IgdW50aWwgUGhhc2UgNC4iIiIKICAgIHJhaXNlIE5vdEltcGxlbWVudGVkRXJyb3IoInF1YXJhbnRpbmVfcmV2aWV3IGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDQgKERhdGEgUXVhbGl0eSkiKQoKCmlmIF9fbmFtZV9fID09ICJfX21haW5fXyI6CiAgICBtYWluKCkK
+"""Phase 1 stub: Quarantine review and reprocessing.
+
+Implemented in Phase 4 (Data Quality).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 4."""
+    raise NotImplementedError("quarantine_review is implemented in Phase 4 (Data Quality)")
+
+
+if __name__ == "__main__":
+    main()
