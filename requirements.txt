@@ -1,1 +1,2 @@
-eWZpbmFuY2UKY29uZmx1ZW50LWthZmthCg==
+yfinance
+confluent-kafka
