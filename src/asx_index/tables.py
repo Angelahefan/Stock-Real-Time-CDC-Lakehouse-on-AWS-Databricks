@@ -1,32 +1,1221 @@
-"""Table creation, MERGE helpers and CDF cursor helpers.
+"""Deterministic Silver MERGE, Gold MERGE, CDF processing and recomputation.
 
-Phase 1: interface stub only. Implemented in Phase 3 (Transformation).
+Phase 3: real implementation.
+
+Two layers in this module:
+
+1. **Pure-Python decision logic** (no Spark/JVM) — classification, dedup,
+   Last Arrival Wins resolution, daily/MA math, cursor arithmetic, stable
+   ids. Unit-tested locally.
+2. **Thin Spark/Delta wrappers** (``ensure_tables``, ``merge_silver``,
+   ``get_cdf_cursor``/``advance_cdf_cursor``, ``apply_gold_*``) that call
+   the pure logic and issue Delta SQL. They only run on Databricks; the
+   integration test for them is blocked here (no workspace).
+
+Rules that govern this module (ADR-001–005, phase-3 plan §5–§6):
+
+- One Silver row per (symbol, bar_ts). Identical values are a no-op.
+- Changed values follow **Last Arrival Wins by original Kafka offset
+  within the same topic-partition**. A stale replay (offset <= accepted
+  offset) never overwrites a newer accepted row. A newly re-published
+  stale Yahoo bar gets a new Kafka offset but must NOT gain authority
+  from it — only an approved override (no Kafka offset, audited replay
+  id) bypasses the offset guard, never DQ.
+- Cross-partition same-key changed values are a **conflict**: recorded,
+  never silently resolved by picking the larger offset.
+- No ``.withWatermark()`` / ``.dropDuplicates()`` as Silver dedup.
+  Correctness comes from ``foreachBatch`` + deterministic dedup + Delta
+  ``MERGE``.
+- Each Gold consumer (``gold_fact``, ``gold_daily``, ``gold_ma``) has an
+  independent CDF commit-version cursor in ``ops.watermarks``; a cursor
+  advances only after its own target write and matching gate pass.
+  ``fully_published_version`` is the minimum of the three committed
+  versions, or ``NOT_READY``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+
+from asx_index.parse import BarRecord
+
+# ---------------------------------------------------------------------------
+# Arrival classification
+# ---------------------------------------------------------------------------
+
+#: Operational lateness thresholds (config/asx_index.json).
+CLASSIFICATION_MINUTES_DEFAULT = 30
+AUTOMATIC_LATE_HOURS_DEFAULT = 24
+
+#: Source-publication lag allowance, in minutes.
+#:
+#: Yahoo Finance publishes ``^AXJO`` 5-minute bars with a delay: the Phase 2
+#: live dry-run (2026-12-08 ~14:44 Sydney) showed the latest available bar
+#: starting 14:20 while wall-clock was ~14:44 — roughly a 20-minute lag.
+#: A bar must not be classified "late" merely because Yahoo published it
+#: late, so the *effective* age nets out this allowance:
+#: ``effective_age = (arrival - bar_ts) - allowance``.
+#: 30 minutes covers the observed ~20-minute lag plus headroom; reassess
+#: in Phase 6 after observing the real arrival-delay distribution.
+#: DECISION TO CONFIRM with Angela: allowance = 30 minutes.
+SOURCE_LAG_ALLOWANCE_MINUTES = 30
+
+NORMAL = "normal"
+AUTOMATIC_LATE = "automatic_late"
+HISTORICAL_PENDING = "historical_pending"
 
 
-def ensure_tables(spark: Any, catalog: str) -> None:
-    """Create Bronze / Silver / Gold / Ops tables if they do not exist.
+@dataclass(frozen=True)
+class ArrivalClassification:
+    """Result of classifying one bar's operational age."""
 
-    Raises NotImplementedError until Phase 3 implements it.
+    category: str  # "normal" | "automatic_late" | "historical_pending"
+    apparent_age: timedelta
+    effective_age: timedelta
+    clock_skew: bool  # arrival before bar_ts (negative apparent age)
+    source_lag_allowance: timedelta
+
+
+def classify_arrival(
+    bar_ts: datetime,
+    arrival_ts: datetime,
+    *,
+    classification_minutes: int = CLASSIFICATION_MINUTES_DEFAULT,
+    automatic_late_processing_hours: int = AUTOMATIC_LATE_HOURS_DEFAULT,
+    source_lag_allowance_minutes: int = SOURCE_LAG_ALLOWANCE_MINUTES,
+) -> ArrivalClassification:
+    """Classify a bar by operational age.
+
+    ``apparent_age = arrival_ts - bar_ts``; ``effective_age`` nets out the
+    source-publication lag allowance. Boundaries: exactly 30 minutes
+    (effective) is normal; exactly 24 hours (effective) is automatic.
+    A negative apparent age (clock skew, or a bar from the future) is
+    treated as normal, never as historical — it is a clock problem, not
+    an old bar.
     """
-    raise NotImplementedError("ensure_tables is implemented in Phase 3")
+    apparent = arrival_ts - bar_ts
+    allowance = timedelta(minutes=source_lag_allowance_minutes)
+    clock_skew = apparent < timedelta(0)
+    if clock_skew:
+        effective = timedelta(0)
+    else:
+        effective = max(timedelta(0), apparent - allowance)
+    if effective <= timedelta(minutes=classification_minutes):
+        category = NORMAL
+    elif effective <= timedelta(hours=automatic_late_processing_hours):
+        category = AUTOMATIC_LATE
+    else:
+        category = HISTORICAL_PENDING
+    return ArrivalClassification(
+        category=category,
+        apparent_age=apparent,
+        effective_age=effective,
+        clock_skew=clock_skew,
+        source_lag_allowance=allowance,
+    )
 
 
-def merge_silver(batch_df: Any, catalog: str) -> None:
-    """Idempotently MERGE one micro-batch into Silver.
+# ---------------------------------------------------------------------------
+# Silver candidates and Last Arrival Wins
+# ---------------------------------------------------------------------------
 
-    Raises NotImplementedError until Phase 3 implements it.
+
+@dataclass(frozen=True)
+class SilverCandidate:
+    """One candidate Silver row with its original Kafka provenance."""
+
+    symbol: str
+    bar_ts: datetime  # aware UTC
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int | None
+    topic: str
+    partition: int
+    offset: int
+    kafka_timestamp: datetime | None = None
+    # Approved Historical Backfill override (Phase 5): no Kafka offset,
+    # audited replay id. Bypasses the offset guard only, never DQ.
+    approved_override: bool = False
+    replay_run_id: str | None = None
+
+    @property
+    def key(self) -> tuple[str, datetime]:
+        return (self.symbol, self.bar_ts)
+
+    @property
+    def values(self) -> tuple[float, float, float, float, int | None]:
+        return (self.open, self.high, self.low, self.close, self.volume)
+
+    @property
+    def provenance(self) -> tuple[str, int, int]:
+        """Original Kafka identity (topic, partition, offset)."""
+        return (self.topic, self.partition, self.offset)
+
+    def to_bar_record(self) -> BarRecord:
+        """Validated bar view (recomputes the Sydney trading date)."""
+        from asx_index.parse import SYDNEY_TZ
+
+        return BarRecord(
+            symbol=self.symbol,
+            bar_ts=self.bar_ts,
+            open=self.open,
+            high=self.high,
+            low=self.low,
+            close=self.close,
+            volume=self.volume,
+            trading_date=self.bar_ts.astimezone(SYDNEY_TZ).date(),
+        )
+
+
+@dataclass(frozen=True)
+class DedupConflict:
+    """Same business key, changed values across partitions — needs review."""
+
+    key: tuple[str, datetime]
+    candidates: tuple[SilverCandidate, ...]
+    reason: str
+
+
+@dataclass
+class DedupResult:
+    winners: list[SilverCandidate] = field(default_factory=list)
+    conflicts: list[DedupConflict] = field(default_factory=list)
+
+
+def dedup_candidates(candidates: list[SilverCandidate]) -> DedupResult:
+    """Deterministic intra-batch dedup (one micro-batch).
+
+    - Same key + same values: one winner (no-op duplicate). The winner is
+      the deterministically latest provenance record.
+    - Same key + changed values, all in one partition: the highest offset
+      wins (Last Arrival Wins, ADR-001).
+    - Same key + changed values spanning partitions: conflict, no winner —
+      offsets are incomparable, never silently pick one.
     """
-    raise NotImplementedError("merge_silver is implemented in Phase 3")
+    result = DedupResult()
+    by_key: dict[tuple[str, datetime], list[SilverCandidate]] = {}
+    for candidate in candidates:
+        by_key.setdefault(candidate.key, []).append(candidate)
+    for key in sorted(by_key):
+        group = by_key[key]
+        distinct_values = {c.values for c in group}
+        if len(distinct_values) == 1:
+            # Identical values: single winner, latest provenance wins.
+            result.winners.append(max(group, key=lambda c: c.provenance))
+            continue
+        partitions = {c.partition for c in group}
+        if len(partitions) == 1:
+            result.winners.append(max(group, key=lambda c: c.offset))
+            continue
+        result.conflicts.append(
+            DedupConflict(
+                key=key,
+                candidates=tuple(sorted(group, key=lambda c: c.provenance)),
+                reason=(
+                    "changed values for the same business key across "
+                    "different Kafka partitions; offsets are incomparable "
+                    "(ADR-001)"
+                ),
+            )
+        )
+    return result
 
 
-def get_cdf_cursor(spark: Any, consumer_name: str) -> int:
+# Resolution of one incoming candidate against the accepted Silver row.
+RESOLUTION_NOOP = "noop"  # identical values
+RESOLUTION_UPDATE = "update"  # insert or newer-offset / approved change
+RESOLUTION_STALE = "stale"  # older-or-equal offset replay, changed values
+RESOLUTION_CONFLICT = "conflict"  # cross-partition changed values
+
+
+def resolve_against_accepted(
+    candidate: SilverCandidate, accepted: SilverCandidate | None
+) -> str:
+    """Decide what one candidate does to the accepted Silver row."""
+    if accepted is None:
+        return RESOLUTION_UPDATE
+    if candidate.values == accepted.values:
+        return RESOLUTION_NOOP
+    if candidate.approved_override:
+        return RESOLUTION_UPDATE
+    if candidate.partition != accepted.partition:
+        return RESOLUTION_CONFLICT
+    if candidate.offset > accepted.offset:
+        return RESOLUTION_UPDATE
+    return RESOLUTION_STALE
+
+
+@dataclass
+class BatchOutcome:
+    """Pure-logic outcome of one Bronze micro-batch (before any writes)."""
+
+    inserts: list[SilverCandidate] = field(default_factory=list)
+    updates: list[SilverCandidate] = field(default_factory=list)
+    noops: list[SilverCandidate] = field(default_factory=list)
+    stale: list[SilverCandidate] = field(default_factory=list)
+    conflicts: list[DedupConflict] = field(default_factory=list)
+    historical_pending: list[SilverCandidate] = field(default_factory=list)
+
+
+def apply_silver_batch(
+    candidates: list[SilverCandidate],
+    accepted_by_key: dict[tuple[str, datetime], SilverCandidate],
+) -> BatchOutcome:
+    """Apply intra-batch dedup, then resolve each winner against Silver.
+
+    ``accepted_by_key`` is the current Silver state for the affected keys
+    (empty dict = no accepted row). Pure: performs no writes.
+    """
+    outcome = BatchOutcome()
+    deduped = dedup_candidates(candidates)
+    outcome.conflicts.extend(deduped.conflicts)
+    for winner in deduped.winners:
+        accepted = accepted_by_key.get(winner.key)
+        resolution = resolve_against_accepted(winner, accepted)
+        if resolution == RESOLUTION_UPDATE:
+            (outcome.updates if accepted is not None else outcome.inserts).append(
+                winner
+            )
+        elif resolution == RESOLUTION_NOOP:
+            outcome.noops.append(winner)
+        elif resolution == RESOLUTION_STALE:
+            outcome.stale.append(winner)
+        else:  # RESOLUTION_CONFLICT
+            outcome.conflicts.append(
+                DedupConflict(
+                    key=winner.key,
+                    candidates=(winner, accepted) if accepted else (winner,),
+                    reason=(
+                        "changed values for the same business key across "
+                        "different Kafka partitions; offsets are "
+                        "incomparable (ADR-001)"
+                    ),
+                )
+            )
+    return outcome
+
+
+# ---------------------------------------------------------------------------
+# Gold: daily aggregates and moving averages (pure math over BarRecords)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DailyAggregate:
+    symbol: str
+    trading_date: date
+    open: float  # first open (earliest bar)
+    high: float  # max high
+    low: float  # min low
+    close: float  # last close (latest bar)
+    volume: int | None  # None if ANY contributing volume is NULL
+    volume_data_complete: bool
+    bar_count: int
+
+
+def compute_daily_aggregate(
+    symbol: str, trading_date: date, bars: list[BarRecord]
+) -> DailyAggregate | None:
+    """Aggregate one Sydney trading day. Returns None for zero bars (no
+    daily row is generated for zero bars)."""
+    if not bars:
+        return None
+    ordered = sorted(bars, key=lambda b: b.bar_ts)
+    volumes = [b.volume for b in ordered]
+    complete = all(v is not None for v in volumes)
+    return DailyAggregate(
+        symbol=symbol,
+        trading_date=trading_date,
+        open=ordered[0].open,
+        high=max(b.high for b in ordered),
+        low=min(b.low for b in ordered),
+        close=ordered[-1].close,
+        volume=sum(volumes) if complete else None,  # type: ignore[arg-type]
+        volume_data_complete=complete,
+        bar_count=len(ordered),
+    )
+
+
+@dataclass(frozen=True)
+class MaRow:
+    symbol: str
+    bar_ts: datetime
+    ma5: float | None  # NULL until 5 observed closes
+    ma20: float | None  # NULL until 20 observed closes
+
+
+def compute_moving_averages(bars: list[BarRecord]) -> list[MaRow]:
+    """One MA row per valid bar, ordered by bar_ts.
+
+    MA5/MA20 are means of the last 5/20 *observed* closes including the
+    current bar; NULL until 5/20 observations — never partial averages.
+    Missing intervals are not filled. This is the ONE shared recomputation
+    function (ADR-004) used by normal updates and backfill alike.
+    """
+    ordered = sorted(bars, key=lambda b: b.bar_ts)
+    closes = [b.close for b in ordered]
+    rows: list[MaRow] = []
+    for i, bar in enumerate(ordered):
+        ma5 = (
+            sum(closes[i - 4 : i + 1]) / 5 if i >= 4 else None
+        )
+        ma20 = (
+            sum(closes[i - 19 : i + 1]) / 20 if i >= 19 else None
+        )
+        rows.append(MaRow(symbol=bar.symbol, bar_ts=bar.bar_ts, ma5=ma5, ma20=ma20))
+    return rows
+
+
+def recompute_ma_after_change(
+    bars: list[BarRecord], changed_bar_ts: datetime
+) -> list[MaRow]:
+    """Recompute the MA rows affected by one inserted/corrected bar.
+
+    Returns the MA rows for the changed bar and the next 19 observed bars
+    (MA20 reach; MA5 reach is the first 5 of those), computed with at
+    least 19 preceding observed bars as context. Identical to recomputing
+    the full series and slicing the affected range — verified by tests.
+    """
+    ordered = sorted(bars, key=lambda b: b.bar_ts)
+    index = next(
+        (i for i, b in enumerate(ordered) if b.bar_ts == changed_bar_ts), None
+    )
+    if index is None:
+        return []
+    context_start = max(0, index - 19)
+    windowed = compute_moving_averages(ordered[context_start:])
+    # windowed[k] corresponds to ordered[context_start + k].
+    first = index - context_start
+    last = min(len(ordered), index + 20) - context_start
+    return windowed[first:last]
+
+
+# ---------------------------------------------------------------------------
+# CDF cursors, readiness, stable ids
+# ---------------------------------------------------------------------------
+
+GOLD_CONSUMERS = ("gold_fact", "gold_daily", "gold_ma")
+NOT_READY = "NOT_READY"
+
+
+def fully_published_version(cursors: dict[str, int | None]) -> int | str:
+    """Readiness barrier (ADR-002): the minimum committed version across
+    all three Gold consumers — but only if all are initialized with a
+    successful gate; otherwise ``NOT_READY``. Not an atomic publication."""
+    versions = [cursors.get(name) for name in GOLD_CONSUMERS]
+    if any(v is None for v in versions):
+        return NOT_READY
+    return min(versions)  # type: ignore[arg-type]
+
+
+def validate_cursor_advance(current: int | None, new: int) -> int:
+    """A cursor never decreases. Raises on regression (stale writer)."""
+    if current is not None and new < current:
+        raise ValueError(
+            f"cursor regression: current={current}, attempted new={new}"
+        )
+    return new
+
+
+def historical_work_item_id(topic: str, partition: int, offset: int) -> str:
+    """Stable work-item id from Kafka source identity (ADR-005)."""
+    return f"hwi:{topic}:{partition}:{offset}"
+
+
+def gate_candidate_id(
+    consumer: str, version_start: int, version_end: int, fingerprint: str
+) -> str:
+    """Deterministic gate id: consumer + CDF range + candidate fingerprint."""
+    raw = f"{consumer}:{version_start}:{version_end}:{fingerprint}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def candidate_fingerprint(rows: list[dict]) -> str:
+    """Deterministic fingerprint of a candidate's content (sorted keys)."""
+    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+__all__ = [
+    "AUTOMATIC_LATE",
+    "HISTORICAL_PENDING",
+    "NORMAL",
+    "SOURCE_LAG_ALLOWANCE_MINUTES",
+    "ArrivalClassification",
+    "BatchOutcome",
+    "DailyAggregate",
+    "DedupConflict",
+    "DedupResult",
+    "MaRow",
+    "SilverCandidate",
+    "apply_silver_batch",
+    "candidate_fingerprint",
+    "classify_arrival",
+    "compute_daily_aggregate",
+    "compute_moving_averages",
+    "dedup_candidates",
+    "fully_published_version",
+    "gate_candidate_id",
+    "historical_work_item_id",
+    "recompute_ma_after_change",
+    "resolve_against_accepted",
+    "validate_cursor_advance",
+]
+
+
+# ---------------------------------------------------------------------------
+# Spark / Delta wrappers (Databricks only — integration blocked here)
+# ---------------------------------------------------------------------------
+# These functions run on Databricks (Spark + Delta + CDF). They call the
+# pure logic above and issue Delta SQL. They are NOT exercised by local
+# unit tests (no JVM/Delta on this VM); the Databricks integration test
+# is recorded as blocked, not passed.
+
+
+def ensure_tables(spark: object, catalog: str) -> None:
+    """Create Bronze / Silver / Gold tables if they do not exist.
+
+    Silver has CDF enabled (``delta.enableChangeDataFeed=true``) before
+    any Gold consumer reads it. Ops tables are created by
+    ``asx_index.ops.ensure_ops_tables`` (Phase 3 subset: watermarks +
+    historical_work_items).
+    """
+    from asx_index.ops import ensure_ops_tables
+
+    sql = spark.sql  # type: ignore[attr-defined]
+    sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.bronze")
+    sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.silver")
+    sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.gold")
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.bronze.kafka_asx_index (
+            key BINARY, value BINARY, topic STRING, partition INT,
+            offset BIGINT, timestamp TIMESTAMP, timestampType INT,
+            ingested_at TIMESTAMP
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.silver.asx_index_5m (
+            symbol STRING NOT NULL, bar_ts TIMESTAMP NOT NULL,
+            open DOUBLE NOT NULL, high DOUBLE NOT NULL,
+            low DOUBLE NOT NULL, close DOUBLE NOT NULL,
+            volume BIGINT, ingested_at TIMESTAMP,
+            topic STRING, partition INT, offset BIGINT,
+            kafka_timestamp TIMESTAMP, fingerprint STRING
+        ) USING DELTA TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.fact_asx_index_5m (
+            symbol STRING NOT NULL, bar_ts TIMESTAMP NOT NULL,
+            open DOUBLE NOT NULL, high DOUBLE NOT NULL,
+            low DOUBLE NOT NULL, close DOUBLE NOT NULL,
+            volume BIGINT, topic STRING, partition INT, offset BIGINT,
+            fingerprint STRING
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.agg_daily_asx_index (
+            symbol STRING NOT NULL, trading_date DATE NOT NULL,
+            open DOUBLE NOT NULL, high DOUBLE NOT NULL,
+            low DOUBLE NOT NULL, close DOUBLE NOT NULL,
+            volume BIGINT, volume_data_complete BOOLEAN NOT NULL,
+            bar_count INT NOT NULL
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.agg_asx_index_5m_ma (
+            symbol STRING NOT NULL, bar_ts TIMESTAMP NOT NULL,
+            ma5 DOUBLE, ma20 DOUBLE
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.dim_index (
+            symbol STRING NOT NULL, name STRING
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.dim_date (
+            date DATE NOT NULL, year INT, month INT, day INT,
+            day_of_week INT, is_weekend BOOLEAN
+        ) USING DELTA"""
+    )
+    ensure_ops_tables(spark, catalog)
+
+
+def merge_silver(batch_df: object, catalog: str) -> dict:
+    """Idempotently MERGE one Bronze micro-batch into Silver.
+
+    ``batch_df`` is the Bronze streaming batch (Kafka key/value/topic/
+    partition/offset/timestamp). Pure logic (parse, classify, dedup,
+    Last Arrival Wins) runs in Python; the winners are written with a
+    Delta MERGE on (symbol, bar_ts). Valid >24h bars become historical
+    work items; invalid payloads go to ``ops.quarantine`` (table created
+    IF NOT EXISTS here with the ADR-005 columns; Phase 4 owns the review
+    tooling). Returns a summary dict of counts.
+
+    NOTE: no ``.withWatermark()`` and no ``.dropDuplicates()`` are used
+    as Silver dedup — correctness comes from foreachBatch + deterministic
+    dedup + MERGE (phase-3 plan §5.2).
+    """
+
+    from asx_index.ops import ensure_ops_tables
+    from asx_index.parse import parse_record
+
+    spark = batch_df.sql_ctx.sparkSession  # type: ignore[attr-defined]
+    sql = spark.sql
+    ensure_ops_tables(spark, catalog)
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.quarantine (
+            quarantine_id STRING NOT NULL, topic STRING, partition INT,
+            offset BIGINT, raw_value BINARY, failed_rules ARRAY<STRING>,
+            error_details STRING, detected_at TIMESTAMP,
+            status STRING, reprocessed_at TIMESTAMP
+        ) USING DELTA"""
+    )
+    now = datetime.now(UTC)
+    rows = batch_df.collect()  # type: ignore[attr-defined]
+    candidates: list[SilverCandidate] = []
+    quarantine_rows: list[dict] = []
+    pending_items: list[dict] = []
+    counts = {
+        "rows_in": len(rows),
+        "valid": 0,
+        "invalid": 0,
+        "normal": 0,
+        "automatic_late": 0,
+        "historical_pending": 0,
+    }
+    for row in rows:
+        value = bytes(row["value"]) if row["value"] is not None else b""
+        bar, bad = parse_record(
+            value,
+            topic=row["topic"],
+            partition=row["partition"],
+            offset=row["offset"],
+            kafka_timestamp=row["timestamp"],
+            expected_symbol="^AXJO",
+        )
+        if bad is not None:
+            counts["invalid"] += 1
+            quarantine_rows.append(
+                {
+                    "quarantine_id": bad.quarantine_id,
+                    "topic": bad.topic,
+                    "partition": bad.partition,
+                    "offset": bad.offset,
+                    "raw_value": bad.raw_value,
+                    "failed_rules": list(bad.rule_ids),
+                    "error_details": bad.error_details,
+                    "detected_at": now,
+                    "status": "NEW",
+                    "reprocessed_at": None,
+                }
+            )
+            continue
+        counts["valid"] += 1
+        assert bar is not None
+        arrival = row["timestamp"] or now
+        if arrival.tzinfo is None:
+            arrival = arrival.replace(tzinfo=UTC)
+        classification = classify_arrival(bar.bar_ts, arrival)
+        counts[classification.category] += 1
+        candidate = SilverCandidate(
+            symbol=bar.symbol,
+            bar_ts=bar.bar_ts,
+            open=bar.open,
+            high=bar.high,
+            low=bar.low,
+            close=bar.close,
+            volume=bar.volume,
+            topic=row["topic"],
+            partition=row["partition"],
+            offset=row["offset"],
+            kafka_timestamp=row["timestamp"],
+        )
+        if classification.category == HISTORICAL_PENDING:
+            pending_items.append(
+                {
+                    "work_item_id": historical_work_item_id(
+                        row["topic"], row["partition"], row["offset"]
+                    ),
+                    "symbol": bar.symbol,
+                    "bar_ts": bar.bar_ts,
+                    "topic": row["topic"],
+                    "partition": row["partition"],
+                    "offset": row["offset"],
+                    "detected_at": now,
+                    "status": "PENDING",
+                    "approved_by": None,
+                    "replay_run_id": None,
+                    "completed_at": None,
+                    "error_details": (
+                        f"valid bar older than 24h (effective age "
+                        f"{classification.effective_age}); routed to "
+                        f"controlled Historical Backfill, not quarantined"
+                    ),
+                }
+            )
+            continue
+        candidates.append(candidate)
+
+    accepted = _read_silver_accepted(spark, catalog, candidates)
+    outcome = apply_silver_batch(candidates, accepted)
+    winners = outcome.inserts + outcome.updates
+    if winners:
+        _merge_winners(spark, catalog, winners, now)
+    if quarantine_rows:
+        _merge_quarantine(spark, catalog, quarantine_rows)
+    if pending_items:
+        _merge_work_items(spark, catalog, pending_items)
+    counts.update(
+        {
+            "inserts": len(outcome.inserts),
+            "updates": len(outcome.updates),
+            "noops": len(outcome.noops),
+            "stale": len(outcome.stale),
+            "conflicts": len(outcome.conflicts),
+            "work_items": len(pending_items),
+        }
+    )
+    return counts
+
+
+def _read_silver_accepted(
+    spark: object, catalog: str, candidates: list[SilverCandidate]
+) -> dict[tuple[str, datetime], SilverCandidate]:
+    """Current Silver rows for the candidate keys (small: one symbol)."""
+    if not candidates:
+        return {}
+    keys = ", ".join(
+        f"('{c.symbol}', {int(c.bar_ts.timestamp())})" for c in candidates
+    )
+    rows = spark.sql(  # type: ignore[attr-defined]
+        f"""SELECT symbol, bar_ts, open, high, low, close, volume,
+            topic, partition, offset, kafka_timestamp
+            FROM {catalog}.silver.asx_index_5m
+            WHERE (symbol, UNIX_TIMESTAMP(bar_ts)) IN ({keys})"""
+    ).collect()
+    accepted = {}
+    for r in rows:
+        bar_ts = r["bar_ts"]
+        if bar_ts.tzinfo is None:
+            bar_ts = bar_ts.replace(tzinfo=UTC)
+        accepted[(r["symbol"], bar_ts)] = SilverCandidate(
+            symbol=r["symbol"],
+            bar_ts=bar_ts,
+            open=r["open"],
+            high=r["high"],
+            low=r["low"],
+            close=r["close"],
+            volume=r["volume"],
+            topic=r["topic"],
+            partition=r["partition"],
+            offset=r["offset"],
+            kafka_timestamp=r["kafka_timestamp"],
+        )
+    return accepted
+
+
+def _merge_winners(
+    spark: object, catalog: str, winners: list[SilverCandidate], now: datetime
+) -> None:
+    """Delta MERGE of winning candidates into Silver (temp view)."""
+    data = [
+        (
+            w.symbol,
+            w.bar_ts,
+            w.open,
+            w.high,
+            w.low,
+            w.close,
+            w.volume,
+            now,
+            w.topic,
+            w.partition,
+            w.offset,
+            w.kafka_timestamp,
+            w.to_bar_record().fingerprint(),
+        )
+        for w in winners
+    ]
+    df = spark.createDataFrame(  # type: ignore[attr-defined]
+        data,
+        schema=[
+            "symbol",
+            "bar_ts",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "ingested_at",
+            "topic",
+            "partition",
+            "offset",
+            "kafka_timestamp",
+            "fingerprint",
+        ],
+    )
+    df.createOrReplaceTempView("silver_winners")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.silver.asx_index_5m AS t
+            USING silver_winners AS s
+            ON t.symbol = s.symbol AND t.bar_ts = s.bar_ts
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def _merge_quarantine(
+    spark: object, catalog: str, rows: list[dict]
+) -> None:
+    """MERGE quarantine records by quarantine_id (never overwrite raw)."""
+    df = spark.createDataFrame(rows)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("quarantine_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.quarantine AS t
+            USING quarantine_batch AS s
+            ON t.quarantine_id = s.quarantine_id
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def _merge_work_items(
+    spark: object, catalog: str, rows: list[dict]
+) -> None:
+    """MERGE historical work items by work_item_id (idempotent)."""
+    df = spark.createDataFrame(rows)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("work_items_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.historical_work_items AS t
+            USING work_items_batch AS s
+            ON t.work_item_id = s.work_item_id
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+# ---------------------------------------------------------------------------
+# CDF cursors and Gold consumers (Spark / Delta)
+# ---------------------------------------------------------------------------
+
+
+def get_cdf_cursor(
+    spark: object, consumer_name: str, catalog: str = "asx_dev"
+) -> int | None:
     """Return the last committed CDF version for a Gold consumer.
 
-    Raises NotImplementedError until Phase 3 implements it.
+    Returns None when the consumer has never committed (bootstrap)."""
+    rows = spark.sql(  # type: ignore[attr-defined]
+        f"""SELECT last_committed_version FROM {catalog}.ops.watermarks
+            WHERE consumer_name = '{consumer_name}'"""
+    ).collect()
+    if not rows:
+        return None
+    return int(rows[0][0])
+
+
+def advance_cdf_cursor(
+    spark: object,
+    consumer_name: str,
+    new_version: int,
+    run_id: str | None = None,
+    catalog: str = "asx_dev",
+) -> None:
+    """Advance one consumer's cursor, monotonically (conditional MERGE).
+
+    Raises on regression. Call only after the consumer's target write and
+    matching gate have passed.
     """
-    raise NotImplementedError("get_cdf_cursor is implemented in Phase 3")
+
+    current = get_cdf_cursor(spark, consumer_name, catalog)
+    validate_cursor_advance(current, new_version)
+    now = datetime.now(UTC)
+    sql = spark.sql  # type: ignore[attr-defined]
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.watermarks (
+            consumer_name STRING NOT NULL, last_committed_version BIGINT NOT NULL,
+            updated_at TIMESTAMP NOT NULL, run_id STRING, status STRING NOT NULL
+        ) USING DELTA"""
+    )
+    run_value = f"'{run_id}'" if run_id else "NULL"
+    sql(
+        f"""MERGE INTO {catalog}.ops.watermarks AS t
+            USING (SELECT '{consumer_name}' AS consumer_name,
+                          {new_version} AS last_committed_version,
+                          TIMESTAMP '{now.strftime('%Y-%m-%d %H:%M:%S')}' AS updated_at,
+                          {run_value} AS run_id,
+                          'COMMITTED' AS status) AS s
+            ON t.consumer_name = s.consumer_name
+            WHEN MATCHED AND s.last_committed_version > t.last_committed_version
+              THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def _silver_current_version(spark: object, catalog: str) -> int:
+    rows = spark.sql(  # type: ignore[attr-defined]
+        f"DESCRIBE HISTORY {catalog}.silver.asx_index_5m"
+    ).collect()
+    return max(int(r["version"]) for r in rows)
+
+
+def _read_cdf_range(
+    spark: object, catalog: str, start_version: int, end_version: int
+) -> object:
+    """Silver CDF changes in [start_version, end_version]."""
+    return (
+        spark.read.format("delta")  # type: ignore[attr-defined]
+        .option("readChangeFeed", "true")
+        .option("startingVersion", start_version)
+        .option("endingVersion", end_version)
+        .table(f"{catalog}.silver.asx_index_5m")
+    )
+
+
+def _check_gate_or_raise(
+    rows: list[dict],
+    consumer: str,
+    *,
+    key_fields: tuple[str, ...] = ("symbol", "bar_ts"),
+    ohlc_fields: tuple[str, str, str, str] = ("open", "high", "low", "close"),
+) -> None:
+    """Minimal pre-publication gate (Phase 3): unique keys, valid OHLC.
+
+    Phase 4 persists gate results to ``ops.dq_gate_results``; here a FAIL
+    raises and blocks the target write and cursor advance.
+    """
+    from asx_index.dq import check_candidate_gate
+
+    result = check_candidate_gate(
+        rows, key_fields=key_fields, ohlc_fields=ohlc_fields
+    )
+    if not result.passed:
+        raise ValueError(
+            f"DQ gate FAIL for {consumer}: {'; '.join(result.failed_checks)}"
+        )
+
+
+def apply_gold_fact(
+    spark: object, catalog: str, *, run_id: str | None = None
+) -> dict:
+    """Incremental Gold fact load for one consumer run.
+
+    Bootstrap (no cursor): full snapshot MERGE of Silver, then set the
+    cursor to the current Silver version. Otherwise process the bounded
+    CDF range (cursor+1 .. current version); re-running the same range
+    is safe (idempotent MERGE). Returns a summary dict.
+    """
+    cursor = get_cdf_cursor(spark, "gold_fact", catalog)
+    current = _silver_current_version(spark, catalog)
+    if cursor is None:
+        rows = spark.sql(  # type: ignore[attr-defined]
+            f"SELECT * FROM {catalog}.silver.asx_index_5m"
+        ).collect()
+        _check_gate_or_raise([dict(r.asDict()) for r in rows], "gold_fact")
+        _merge_fact_snapshot(spark, catalog, rows)
+        advance_cdf_cursor(spark, "gold_fact", current, run_id, catalog)
+        return {"consumer": "gold_fact", "mode": "bootstrap", "version": current}
+    if cursor >= current:
+        return {"consumer": "gold_fact", "mode": "up_to_date", "version": current}
+    cdf = _read_cdf_range(spark, catalog, cursor + 1, current)
+    changes = cdf.filter("_change_type IN ('insert', 'update_postimage')").collect()
+    _check_gate_or_raise([dict(r.asDict()) for r in changes], "gold_fact")
+    _merge_fact_snapshot(spark, catalog, changes)
+    advance_cdf_cursor(spark, "gold_fact", current, run_id, catalog)
+    return {
+        "consumer": "gold_fact",
+        "mode": "incremental",
+        "from_version": cursor + 1,
+        "to_version": current,
+        "rows": len(changes),
+    }
+
+
+def _merge_fact_snapshot(spark: object, catalog: str, rows: list) -> None:
+    data = [
+        (
+            r["symbol"],
+            r["bar_ts"],
+            r["open"],
+            r["high"],
+            r["low"],
+            r["close"],
+            r["volume"],
+            r["topic"],
+            r["partition"],
+            r["offset"],
+            r["fingerprint"],
+        )
+        for r in rows
+    ]
+    if not data:
+        return
+    df = spark.createDataFrame(  # type: ignore[attr-defined]
+        data,
+        schema=[
+            "symbol",
+            "bar_ts",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "topic",
+            "partition",
+            "offset",
+            "fingerprint",
+        ],
+    )
+    df.createOrReplaceTempView("fact_candidate")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.gold.fact_asx_index_5m AS t
+            USING fact_candidate AS s
+            ON t.symbol = s.symbol AND t.bar_ts = s.bar_ts
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def apply_gold_daily(
+    spark: object, catalog: str, *, run_id: str | None = None
+) -> dict:
+    """Recompute affected Sydney trading days from the CDF range, then
+    MERGE daily aggregates and advance the ``gold_daily`` cursor."""
+    from asx_index.parse import SYDNEY_TZ
+
+    cursor = get_cdf_cursor(spark, "gold_daily", catalog)
+    current = _silver_current_version(spark, catalog)
+    if cursor is None:
+        start_version, affected = 0, None
+    elif cursor >= current:
+        return {"consumer": "gold_daily", "mode": "up_to_date", "version": current}
+    else:
+        start_version = cursor + 1
+        cdf = _read_cdf_range(spark, catalog, start_version, current)
+        changed = cdf.filter(
+            "_change_type IN ('insert', 'update_postimage')"
+        ).collect()
+        affected = {
+            (r["symbol"], r["bar_ts"].astimezone(SYDNEY_TZ).date())
+            for r in changed
+        }
+    if affected is None:
+        # Bootstrap: all distinct Sydney dates in Silver.
+        dates = spark.sql(  # type: ignore[attr-defined]
+            f"""SELECT DISTINCT symbol,
+                CAST(bar_ts AT TIME ZONE 'Australia/Sydney' AS DATE) AS trading_date
+                FROM {catalog}.silver.asx_index_5m"""
+        ).collect()
+        affected = {(r["symbol"], r["trading_date"]) for r in dates}
+    if not affected:
+        advance_cdf_cursor(spark, "gold_daily", current, run_id, catalog)
+        return {"consumer": "gold_daily", "mode": "no_affected_dates",
+                "version": current}
+    daily_rows = _compute_daily_rows(spark, catalog, affected)
+    _check_gate_or_raise(
+        daily_rows, "gold_daily", key_fields=("symbol", "trading_date")
+    )
+    _merge_daily_rows(spark, catalog, daily_rows)
+    advance_cdf_cursor(spark, "gold_daily", current, run_id, catalog)
+    return {
+        "consumer": "gold_daily",
+        "mode": "bootstrap" if cursor is None else "incremental",
+        "to_version": current,
+        "dates": sorted(f"{s}:{d}" for s, d in affected),
+    }
+
+
+def _compute_daily_rows(
+    spark: object, catalog: str, affected: set[tuple[str, date]]
+) -> list[dict]:
+    """Recompute each affected (symbol, trading_date) from full Silver."""
+    from asx_index.parse import BarRecord
+
+    rows_out: list[dict] = []
+    for symbol, trading_date in sorted(affected):
+        rows = spark.sql(  # type: ignore[attr-defined]
+            f"""SELECT symbol, bar_ts, open, high, low, close, volume
+                FROM {catalog}.silver.asx_index_5m
+                WHERE symbol = '{symbol}'
+                  AND CAST(bar_ts AT TIME ZONE 'Australia/Sydney' AS DATE)
+                      = DATE '{trading_date.isoformat()}'
+                ORDER BY bar_ts"""
+        ).collect()
+        bars = [
+            BarRecord(
+                symbol=r["symbol"],
+                bar_ts=r["bar_ts"],
+                open=r["open"],
+                high=r["high"],
+                low=r["low"],
+                close=r["close"],
+                volume=r["volume"],
+                trading_date=trading_date,
+            )
+            for r in rows
+        ]
+        agg = compute_daily_aggregate(symbol, trading_date, bars)
+        if agg is None:
+            continue
+        rows_out.append(
+            {
+                "symbol": agg.symbol,
+                "trading_date": agg.trading_date,
+                "open": agg.open,
+                "high": agg.high,
+                "low": agg.low,
+                "close": agg.close,
+                "volume": agg.volume,
+                "volume_data_complete": agg.volume_data_complete,
+                "bar_count": agg.bar_count,
+            }
+        )
+    return rows_out
+
+
+def _merge_daily_rows(
+    spark: object, catalog: str, rows_out: list[dict]
+) -> None:
+    """MERGE pre-computed, gate-checked daily rows into Gold."""
+    if not rows_out:
+        return
+    df = spark.createDataFrame(rows_out)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("daily_candidate")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.gold.agg_daily_asx_index AS t
+            USING daily_candidate AS s
+            ON t.symbol = s.symbol AND t.trading_date = s.trading_date
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def apply_gold_ma(
+    spark: object, catalog: str, *, run_id: str | None = None
+) -> dict:
+    """Hourly CDF incremental batch for MA5/MA20 (NOT a continuous stream).
+
+    Reads the CDF range, finds changed bar timestamps, and recomputes
+    the affected MA rows with the ONE shared function
+    (:func:`recompute_ma_after_change`, ADR-004). Advances the
+    ``gold_ma`` cursor only after the MERGE succeeds.
+    """
+    cursor = get_cdf_cursor(spark, "gold_ma", catalog)
+    current = _silver_current_version(spark, catalog)
+    if cursor is None:
+        start_version = 0
+        changed_ts: set[datetime] | None = None
+    elif cursor >= current:
+        return {"consumer": "gold_ma", "mode": "up_to_date", "version": current}
+    else:
+        start_version = cursor + 1
+        cdf = _read_cdf_range(spark, catalog, start_version, current)
+        changed = cdf.filter(
+            "_change_type IN ('insert', 'update_postimage')"
+        ).collect()
+        changed_ts = {r["bar_ts"] for r in changed}
+    if changed_ts is None:
+        # Bootstrap: every bar is "changed".
+        all_rows = spark.sql(  # type: ignore[attr-defined]
+            f"SELECT DISTINCT bar_ts FROM {catalog}.silver.asx_index_5m"
+        ).collect()
+        changed_ts = {r["bar_ts"] for r in all_rows}
+    if not changed_ts:
+        advance_cdf_cursor(spark, "gold_ma", current, run_id, catalog)
+        return {"consumer": "gold_ma", "mode": "no_changes", "version": current}
+    ma_rows = _compute_ma_rows(spark, catalog, changed_ts)
+    _check_gate_or_raise(
+        [
+            {"symbol": r.symbol, "bar_ts": r.bar_ts, "ma5": r.ma5, "ma20": r.ma20}
+            for r in ma_rows
+        ],
+        "gold_ma",
+        ohlc_fields=(),
+    )
+    _merge_ma_rows(spark, catalog, ma_rows)
+    advance_cdf_cursor(spark, "gold_ma", current, run_id, catalog)
+    return {
+        "consumer": "gold_ma",
+        "mode": "bootstrap" if cursor is None else "incremental",
+        "to_version": current,
+        "changed_bars": len(changed_ts),
+    }
+
+
+def _compute_ma_rows(
+    spark: object, catalog: str, changed_ts: set[datetime]
+) -> list[MaRow]:
+    """Recompute MA rows affected by the changed bars (shared function)."""
+    from asx_index.parse import BarRecord
+
+    all_rows = spark.sql(  # type: ignore[attr-defined]
+        f"""SELECT symbol, bar_ts, open, high, low, close, volume
+            FROM {catalog}.silver.asx_index_5m ORDER BY bar_ts"""
+    ).collect()
+    bars = [
+        BarRecord(
+            symbol=r["symbol"],
+            bar_ts=r["bar_ts"],
+            open=r["open"],
+            high=r["high"],
+            low=r["low"],
+            close=r["close"],
+            volume=r["volume"],
+            trading_date=r["bar_ts"].date(),
+        )
+        for r in all_rows
+    ]
+    affected: dict[tuple[str, datetime], MaRow] = {}
+    for ts in sorted(changed_ts):
+        for row in recompute_ma_after_change(bars, ts):
+            affected[(row.symbol, row.bar_ts)] = row
+    return [affected[key] for key in sorted(affected)]
+
+
+def _merge_ma_rows(
+    spark: object, catalog: str, ma_rows: list[MaRow]
+) -> None:
+    """MERGE pre-computed, gate-checked MA rows into Gold."""
+    if not ma_rows:
+        return
+    data = [
+        (row.symbol, row.bar_ts, row.ma5, row.ma20) for row in ma_rows
+    ]
+    df = spark.createDataFrame(  # type: ignore[attr-defined]
+        data, schema=["symbol", "bar_ts", "ma5", "ma20"]
+    )
+    df.createOrReplaceTempView("ma_candidate")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.gold.agg_asx_index_5m_ma AS t
+            USING ma_candidate AS s
+            ON t.symbol = s.symbol AND t.bar_ts = s.bar_ts
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def create_dim_index(spark: object, catalog: str) -> None:
+    """Idempotently create the one ^AXJO dimension row."""
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.gold.dim_index AS t
+            USING (SELECT '^AXJO' AS symbol, 'S&P/ASX 200 Index' AS name) AS s
+            ON t.symbol = s.symbol
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+def create_dim_date(spark: object, catalog: str) -> None:
+    """Idempotently create the 2020-2030 calendar dimension."""
+    spark.sql(  # type: ignore[attr-defined]
+        f"""INSERT INTO {catalog}.gold.dim_date
+            SELECT d AS date, YEAR(d) AS year, MONTH(d) AS month,
+                   DAY(d) AS day, DAYOFWEEK(d) AS day_of_week,
+                   DAYOFWEEK(d) IN (1, 7) AS is_weekend
+            FROM (SELECT EXPLODE(SEQUENCE(
+                DATE '2020-01-01', DATE '2030-12-31', INTERVAL 1 DAY)) AS d)
+            WHERE d NOT IN (SELECT date FROM {catalog}.gold.dim_date)"""
+    )
