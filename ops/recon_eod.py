@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBFbmQtb2YtZGF5IHJlY29uY2lsaWF0aW9uICg3MiBiYXJzIG9uIGEgbm9ybWFsIGZ1bGwgc2Vzc2lvbikuCgpJbXBsZW1lbnRlZCBpbiBQaGFzZSA2IChNb25pdG9yaW5nKS4KIiIiCgoKZGVmIG1haW4oKSAtPiBOb25lOgogICAgIiIiRW50cnlwb2ludC4gUmFpc2VzIE5vdEltcGxlbWVudGVkRXJyb3IgdW50aWwgUGhhc2UgNi4iIiIKICAgIHJhaXNlIE5vdEltcGxlbWVudGVkRXJyb3IoInJlY29uX2VvZCBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSA2IChNb25pdG9yaW5nKSIpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIG1haW4oKQo=
+"""Phase 1 stub: End-of-day reconciliation (72 bars on a normal full session).
+
+Implemented in Phase 6 (Monitoring).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 6."""
+    raise NotImplementedError("recon_eod is implemented in Phase 6 (Monitoring)")
+
+
+if __name__ == "__main__":
+    main()
