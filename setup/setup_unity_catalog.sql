@@ -1,1 +1,87 @@
-LS0gQVNYIOWkp+ebmOaMh+aVsCBwaXBlbGluZe+8muesrCAxIOatpe+8jOW7uiBjYXRhbG9nIOWSjCBzY2hlbWEKLS0g5pS56IeqIFNob3BTdHJlYW0g55qEIHNldHVwX3VuaXR5X2NhdGFsb2cuc3FsCi0tIOi/meS4queJiOacrOaUueaIkCBBV1MgUzMg5a2Y5YKo77yaYXN4X2RldiDnmoTmlbDmja7lrZjlnKjkvaDoh6rlt7HnmoQgUzMg5qG26YeM77yMCi0tIOS4jeaYryBEYXRhYnJpY2tzIOm7mOiupOeahCBtYW5hZ2VkIHN0b3JhZ2XvvIzkuZ/kuI3mmK/ljp/mnaUgQXp1cmUg55qEIGFiZnNzOi8v44CCCi0tCi0tIOWFiOWhq+S4i+mdoiAzIOWkhCBUT0RP77yM5YaN6LeR77yI5rKh5aGr5LmL5YmN6LeR5LqG5Lya5oql6ZSZ77yM6L+Z5piv5pWF5oSP55qE77yJ77yaCi0tICAgMS4gUzMg5qG25ZCN77yaZGF0YWJyaWNrcy1zdG9jay1zdHJlYW3vvIjlt7LloavvvIkKLS0gICAyLiBTMyDljLrln5/vvJphcC1zb3V0aGVhc3QtMu+8iOaCieWwvO+8jOW3suWhq++8iQotLSAgIDMuIElBTSBSb2xlIEFSTu+8mmFybjphd3M6aWFtOjo1OTc2NTY4ODEyNDI6cm9sZS9zMy1kYXRhYnJpY2tz77yI5bey5aGr77yJCi0tICAgICAg5rOo5oSP77ya6L+Z5LiqIFJvbGUg5b+F6aG75pyJIGRhdGFicmlja3Mtc3RvY2stc3RyZWFtIOi/meS4quahtueahOivu+WGmeadg+mZkO+8jAotLSAgICAgIOW5tuS4lOS/oeS7u+WFs+ezu+mHjOimgeWFgeiuuCBEYXRhYnJpY2tzIGFzc3VtZSDlroPjgILlu7rlrowgU3RvcmFnZSBDcmVkZW50aWFsIOWQju+8jAotLSAgICAgIERhdGFicmlja3Mg5Lya57uZ5L2g5LiA5LiqIEV4dGVybmFsIElE77yM6KaB5Zue5aGr5YiwIFJvbGUg55qE5L+h5Lu7562W55Wl6YeM77yMCi0tICAgICAg5ZCm5YiZ6LeR5YiwIENSRUFURSBFWFRFUk5BTCBMT0NBVElPTiAvIOW7uuihqOmCo+S4gOatpeS8muaKpeadg+mZkOmUmeOAggotLQotLSDnlKjms5XvvJrlnKggRGF0YWJyaWNrcyDph4zmlrDlu7rkuIDkuKogU1FMIG5vdGVib29rIOaIliBTUUwg5p+l6K+i77yM5oqK6L+Z5q6157KY6LS06L+b5Y6777yM5YWo6YOo6LeR5LiA6YGN44CCCi0tIOi3keWujOmqjOivge+8mlNIT1cgU0NIRU1BUyBJTiBhc3hfZGV2OyDlupTor6XnnIvliLAgYnJvbnpl44CBc2lsdmVy44CBZ29sZOOAgW9wc+OAggotLSDlho3pqozor4HlrZjlgqjkvY3nva7vvJpERVNDUklCRSBDQVRBTE9HIGFzeF9kZXY7IOeci+WIsOeahCBNQU5BR0VEIExPQ0FUSU9OIOW6lOivpeaYryBzMzovLy4uLgotLQotLSDms6jmhI/vvJpTdG9yYWdlIENyZWRlbnRpYWwg5LiN6KaB55SoIFNRTCDlu7og4oCU4oCUIOS9oOWcqCBTUUwg6YeM6LeRCi0tICAgQ1JFQVRFIFNUT1JBR0UgQ1JFREVOVElBTCAuLi4KLS0g5Lya5oqlIFtQQVJTRV9TWU5UQVhfRVJST1JdIFN5bnRheCBlcnJvciBhdCBvciBuZWFyICdTVE9SQUdFJ++8jAotLSDor7TmmI7kvaDnjrDlnKjov57nmoTpgqPkuKrorqHnrpfvvIhjbHVzdGVyIC8gU1FMIHdhcmVob3VzZe+8ieS4jeiupCBVbml0eSBDYXRhbG9nIOeahOi/meadoeWRveS7pO+8jAotLSDluLjop4Hljp/lm6DmmK8gY2x1c3RlciDmsqHlvIAgVW5pdHkgQ2F0YWxvZ++8jOaIluiAheeJiOacrOWkquaXp+OAggotLSDmiYDku6Xov5nkuIDmraXmlLnlnKggVUkg6YeM5YGa77yI5LiL6Z2i56ysIDAg5q2l77yJ77yM5bu65aW95LmL5ZCO5YaN6LeR5LiL6Z2i6L+Z5q61IFNRTOOAggotLSDnrKwgMCDmraXvvIjlnKggRGF0YWJyaWNrcyBVSSDph4zlgZrvvIzkuI3nlKjlhpnku6PnoIHvvInvvJoKLS0gICDlt6bovrnngrkgQ2F0YWxvZyA+IOmhtumDqOeCuSBDb25uZWN0ID4gQ3JlZGVudGlhbHMgPiBDcmVhdGUgY3JlZGVudGlhbAotLSAgIENyZWRlbnRpYWwgVHlwZSDpgIkgQVdTIElBTSBSb2xlCi0tICAgTmFtZSDloasgY3JlZF9hc3hfczMKLS0gICBJQU0gUm9sZSBBUk4g5aGrIGFybjphd3M6aWFtOjo1OTc2NTY4ODEyNDI6cm9sZS9zMy1kYXRhYnJpY2tzCi0tICAg54K5IENyZWF0Ze+8jOW8ueWHuuadpeeahOWvueivneahhumHjOWkjeWItiBFeHRlcm5hbCBJRO+8jOS/neWtmOWlveOAggotLSAgIOeEtuWQjuWGjeWOuyBBV1PvvIzmiorov5nkuKogRXh0ZXJuYWwgSUQg5Zue5aGr5YiwIHMzLWRhdGFicmlja3Mg6L+Z5LiqIFJvbGUg55qE5L+h5Lu7562W55Wl6YeMCi0tICAg77yI6L+Y6KaB6K6pIFJvbGUg5L+h5Lu75a6D6Ieq5bex77yM6KeB5a6Y5pa55paH5qGjIFN0ZXAgM++8ie+8jOWQpuWImeWQjumdouS8muaKpeadg+mZkOmUmeOAggotLSAgIOWbnuWIsCBEYXRhYnJpY2tz77yM5ZyoIENyZWRlbnRpYWxzIOmHjOeCuei/meS4qiBjcmVkZW50aWFs77yM54K5IFZhbGlkYXRlIENvbmZpZ3VyYXRpb27vvIwKLS0gICDpgJrov4fkuYvlkI7lho3ot5HkuIvpnaLov5nmrrUgU1FM44CCCi0tIOWmguaenCBVSSDph4zkuZ/mib7kuI3liLAgQ3JlZGVudGlhbHMg5YWl5Y+j77yM6K+05piO5L2g55qE6LSm5Y+35rKh5pyJIENSRUFURSBTVE9SQUdFIENSRURFTlRJQUwKLS0g5p2D6ZmQ77yI6ZyA6KaBIG1ldGFzdG9yZSBhZG1pbu+8ie+8jOimgeaJviB3b3Jrc3BhY2UgLyBtZXRhc3RvcmUg566h55CG5ZGY5biu5L2g5bu644CCCi0tIOWkh+mAie+8iOWcqCBQeXRob24gbm90ZWJvb2sg6YeM6LeR77yM5LiN55SoIFNRTO+8ie+8mgotLSAgIGZyb20gZGF0YWJyaWNrcy5zZGsgaW1wb3J0IFdvcmtzcGFjZUNsaWVudAotLSAgIGZyb20gZGF0YWJyaWNrcy5zZGsuc2VydmljZS5jYXRhbG9nIGltcG9ydCBBd3NJYW1Sb2xlCi0tICAgdyA9IFdvcmtzcGFjZUNsaWVudCgpCi0tICAgdy5zdG9yYWdlX2NyZWRlbnRpYWxzLmNyZWF0ZSgKLS0gICAgICAgbmFtZT0iY3JlZF9hc3hfczMiLAotLSAgICAgICBhd3NfaWFtX3JvbGU9QXdzSWFtUm9sZShyb2xlX2Fybj0iYXJuOmF3czppYW06OjU5NzY1Njg4MTI0Mjpyb2xlL3MzLWRhdGFicmlja3MiKSkKLS0gICDot5HlrozlkIzmoLfopoHlpI3liLYgRXh0ZXJuYWwgSUTvvIzlm57loavliLAgUm9sZSDnmoTkv6Hku7vnrZbnlaXph4zvvIzlho0gVmFsaWRhdGXjgIIKCi0tIOWGjeaKiiBTMyDmobbms6jlhozmiJAgRXh0ZXJuYWwgTG9jYXRpb27jgIIKQ1JFQVRFIEVYVEVSTkFMIExPQ0FUSU9OIElGIE5PVCBFWElTVFMgZWxfYXN4X2RldgogIFVSTCAnczM6Ly9kYXRhYnJpY2tzLXN0b2NrLXN0cmVhbS9hc3hfZGV2LycKICBXSVRIIChTVE9SQUdFIENSRURFTlRJQUwgY3JlZF9hc3hfczMpCiAgQ09NTUVOVCAnUm9vdCBvZiB0aGUgQVNYIGluZGV4IGRldiBsYWtlaG91c2Ugb24gUzMnOwoKQ1JFQVRFIENBVEFMT0cgSUYgTk9UIEVYSVNUUyBhc3hfZGV2CiAgTUFOQUdFRCBMT0NBVElPTiAnczM6Ly9kYXRhYnJpY2tzLXN0b2NrLXN0cmVhbS9hc3hfZGV2LycKICBDT01NRU5UICdBU1ggMjAwIGluZGV4IHBpcGVsaW5lIChkZXYpOiBZYWhvbyBGaW5hbmNlIDUtbWludXRlIGJhcnMsIF5BWEpPLCB2aWEgS2Fma2EnOwoKVVNFIENBVEFMT0cgYXN4X2RldjsKCi0tIENPTU1BTkQgLS0tLS0tLS0tLQoKQ1JFQVRFIFNDSEVNQSBJRiBOT1QgRVhJU1RTIGJyb256ZSBDT01NRU5UICdSYXcsIGFwcGVuZC1vbmx5LCByZXBsYXlhYmxlIGNvcGllcyBvZiBzb3VyY2VzJzsKQ1JFQVRFIFNDSEVNQSBJRiBOT1QgRVhJU1RTIHNpbHZlciBDT01NRU5UICdDbGVhbmVkLCBkZS1kdXBsaWNhdGVkIDUtbWludXRlIGluZGV4IGJhcnMnOwpDUkVBVEUgU0NIRU1BIElGIE5PVCBFWElTVFMgZ29sZCAgIENPTU1FTlQgJ0J1c2luZXNzLWxldmVsIGZhY3QsIG1vdmluZyBhdmVyYWdlcywgZGFpbHkgYWdncmVnYXRlcyc7CkNSRUFURSBTQ0hFTUEgSUYgTk9UIEVYSVNUUyBvcHMgICAgQ09NTUVOVCAnUGlwZWxpbmUgYXVkaXQsIHdhdGVybWFya3MsIERRIHJlc3VsdHMsIGNoZWNrcG9pbnRzJzsKCi0tIENPTU1BTkQgLS0tLS0tLS0tLQoKLS0gQnJvbnplIOeahCBsYW5kaW5nIHZvbHVtZSDljp/mnaXmmK/mjIflkJEgQXp1cmUg55qE5aSW6YOo6Lev5b6E77yM6L+Z6YeM5YWI5LiN5bu65aSW6YOoIHZvbHVtZe+8jAotLSDlj6rlu7ogb3BzIOS4i+mdoueahCBjaGVja3BvaW50IHZvbHVtZe+8jEJyb256ZSAvIFNpbHZlciAvIEdvbGQg55qE6KGo6YO955SoIERlbHRhIOihqO+8jOS4jeS+nei1luWklumDqOaWh+S7tuOAggpDUkVBVEUgVk9MVU1FIElGIE5PVCBFWElTVFMgb3BzLmNoZWNrcG9pbnRzIENPTU1FTlQgJ1N0cnVjdHVyZWQgU3RyZWFtaW5nIGNoZWNrcG9pbnRzJzsKQ1JFQVRFIFZPTFVNRSBJRiBOT1QgRVhJU1RTIG9wcy5zY2hlbWFzICAgICBDT01NRU5UICdBdXRvIExvYWRlciBzY2hlbWEgbG9jYXRpb25zJzsKCi0tIENPTU1BTkQgLS0tLS0tLS0tLQoKLS0g5o6I5p2D6L+Z5q615YWI5rOo6YeK5o6J77ya5Y6f5paH5Lu25piv5o6I5p2D57uZIGRhdGEtZW5naW5lZXJz44CBZGF0YS1hbmFseXN0cyDov5nkuKTkuKrnu4TvvIwKLS0g5ZKMIHNwLXNob3BzdHJlYW0tam9icyDov5nkuKrmnI3liqHotKblj7fvvIzlpoLmnpzkvaDnmoQgd29ya3NwYWNlIOmHjOayoeaciei/meS6m+e7hOaIlui0puWPt++8jOi3keS6huS8muaKpemUmeOAggotLSDnrYnkvaDnoa7orqTkuobnu4TlkI3lkozotKblj7flkI3vvIzlho3miorkuIvpnaLov5nmrrXlj5bmtojms6jph4rvvIznu4TlkI3mjaLmiJDkvaDoh6rlt7HnmoTjgIIKLS0gR1JBTlQgVVNFIENBVEFMT0cgT04gQ0FUQUxPRyBhc3hfZGV2IFRPIGBkYXRhLWVuZ2luZWVyc2A7Ci0tIEdSQU5UIFVTRSBDQVRBTE9HIE9OIENBVEFMT0cgYXN4X2RldiBUTyBgZGF0YS1hbmFseXN0c2A7Ci0tIEdSQU5UIFVTRSBTQ0hFTUEsIENSRUFURSBUQUJMRSwgTU9ESUZZLCBTRUxFQ1QgT04gU0NIRU1BIGJyb256ZSBUTyBgZGF0YS1lbmdpbmVlcnNgOwotLSBHUkFOVCBVU0UgU0NIRU1BLCBDUkVBVEUgVEFCTEUsIE1PRElGWSwgU0VMRUNUIE9OIFNDSEVNQSBzaWx2ZXIgVE8gYGRhdGEtZW5naW5lZXJzYDsKLS0gR1JBTlQgVVNFIFNDSEVNQSwgQ1JFQVRFIFRBQkxFLCBNT0RJRlksIFNFTEVDVCBPTiBTQ0hFTUEgZ29sZCAgIFRPIGBkYXRhLWVuZ2luZWVyc2A7Ci0tIEdSQU5UIFVTRSBTQ0hFTUEsIENSRUFURSBUQUJMRSwgTU9ESUZZLCBTRUxFQ1QgT04gU0NIRU1BIG9wcyAgICBUTyBgZGF0YS1lbmdpbmVlcnNgOwotLSBHUkFOVCBVU0UgU0NIRU1BLCBTRUxFQ1QgT04gU0NIRU1BIGdvbGQgVE8gYGRhdGEtYW5hbHlzdHNgOwoKLS0gQ09NTUFORCAtLS0tLS0tLS0tCgpTSE9XIFNDSEVNQVMgSU4gYXN4X2RldjsK
+-- ASX 大盘指数 pipeline：第 1 步，建 catalog 和 schema
+-- 改自 ShopStream 的 setup_unity_catalog.sql
+-- 这个版本改成 AWS S3 存储：asx_dev 的数据存在你自己的 S3 桶里，
+-- 不是 Databricks 默认的 managed storage，也不是原来 Azure 的 abfss://。
+--
+-- 先填下面 3 处 TODO，再跑（没填之前跑了会报错，这是故意的）：
+--   1. S3 桶名：databricks-stock-stream（已填）
+--   2. S3 区域：ap-southeast-2（悉尼，已填）
+--   3. IAM Role ARN：arn:aws:iam::597656881242:role/s3-databricks（已填）
+--      注意：这个 Role 必须有 databricks-stock-stream 这个桶的读写权限，
+--      并且信任关系里要允许 Databricks assume 它。建完 Storage Credential 后，
+--      Databricks 会给你一个 External ID，要回填到 Role 的信任策略里，
+--      否则跑到 CREATE EXTERNAL LOCATION / 建表那一步会报权限错。
+--
+-- 用法：在 Databricks 里新建一个 SQL notebook 或 SQL 查询，把这段粘贴进去，全部跑一遍。
+-- 跑完验证：SHOW SCHEMAS IN asx_dev; 应该看到 bronze、silver、gold、ops。
+-- 再验证存储位置：DESCRIBE CATALOG asx_dev; 看到的 MANAGED LOCATION 应该是 s3://...
+--
+-- 注意：Storage Credential 不要用 SQL 建 —— 你在 SQL 里跑
+--   CREATE STORAGE CREDENTIAL ...
+-- 会报 [PARSE_SYNTAX_ERROR] Syntax error at or near 'STORAGE'，
+-- 说明你现在连的那个计算（cluster / SQL warehouse）不认 Unity Catalog 的这条命令，
+-- 常见原因是 cluster 没开 Unity Catalog，或者版本太旧。
+-- 所以这一步改在 UI 里做（下面第 0 步），建好之后再跑下面这段 SQL。
+-- 第 0 步（在 Databricks UI 里做，不用写代码）：
+--   左边点 Catalog > 顶部点 Connect > Credentials > Create credential
+--   Credential Type 选 AWS IAM Role
+--   Name 填 cred_asx_s3
+--   IAM Role ARN 填 arn:aws:iam::597656881242:role/s3-databricks
+--   点 Create，弹出来的对话框里复制 External ID，保存好。
+--   然后再去 AWS，把这个 External ID 回填到 s3-databricks 这个 Role 的信任策略里
+--   （还要让 Role 信任它自己，见官方文档 Step 3），否则后面会报权限错。
+--   回到 Databricks，在 Credentials 里点这个 credential，点 Validate Configuration，
+--   通过之后再跑下面这段 SQL。
+-- 如果 UI 里也找不到 Credentials 入口，说明你的账号没有 CREATE STORAGE CREDENTIAL
+-- 权限（需要 metastore admin），要找 workspace / metastore 管理员帮你建。
+-- 备选（在 Python notebook 里跑，不用 SQL）：
+--   from databricks.sdk import WorkspaceClient
+--   from databricks.sdk.service.catalog import AwsIamRole
+--   w = WorkspaceClient()
+--   w.storage_credentials.create(
+--       name="cred_asx_s3",
+--       aws_iam_role=AwsIamRole(role_arn="arn:aws:iam::597656881242:role/s3-databricks"))
+--   跑完同样要复制 External ID，回填到 Role 的信任策略里，再 Validate。
+
+-- 再把 S3 桶注册成 External Location。
+CREATE EXTERNAL LOCATION IF NOT EXISTS el_asx_dev
+  URL 's3://databricks-stock-stream/asx_dev/'
+  WITH (STORAGE CREDENTIAL cred_asx_s3)
+  COMMENT 'Root of the ASX index dev lakehouse on S3';
+
+CREATE CATALOG IF NOT EXISTS asx_dev
+  MANAGED LOCATION 's3://databricks-stock-stream/asx_dev/'
+  COMMENT 'ASX 200 index pipeline (dev): Yahoo Finance 5-minute bars, ^AXJO, via Kafka';
+
+USE CATALOG asx_dev;
+
+-- COMMAND ----------
+
+CREATE SCHEMA IF NOT EXISTS bronze COMMENT 'Raw, append-only, replayable copies of sources';
+CREATE SCHEMA IF NOT EXISTS silver COMMENT 'Cleaned, de-duplicated 5-minute index bars';
+CREATE SCHEMA IF NOT EXISTS gold   COMMENT 'Business-level fact, moving averages, daily aggregates';
+CREATE SCHEMA IF NOT EXISTS ops    COMMENT 'Pipeline audit, watermarks, DQ results, checkpoints';
+
+-- COMMAND ----------
+
+-- Bronze 的 landing volume 原来是指向 Azure 的外部路径，这里先不建外部 volume，
+-- 只建 ops 下面的 checkpoint volume，Bronze / Silver / Gold 的表都用 Delta 表，不依赖外部文件。
+CREATE VOLUME IF NOT EXISTS ops.checkpoints COMMENT 'Structured Streaming checkpoints';
+CREATE VOLUME IF NOT EXISTS ops.schemas     COMMENT 'Auto Loader schema locations';
+
+-- COMMAND ----------
+
+-- 授权这段先注释掉：原文件是授权给 data-engineers、data-analysts 这两个组，
+-- 和 sp-shopstream-jobs 这个服务账号，如果你的 workspace 里没有这些组或账号，跑了会报错。
+-- 等你确认了组名和账号名，再把下面这段取消注释，组名换成你自己的。
+-- GRANT USE CATALOG ON CATALOG asx_dev TO `data-engineers`;
+-- GRANT USE CATALOG ON CATALOG asx_dev TO `data-analysts`;
+-- GRANT USE SCHEMA, CREATE TABLE, MODIFY, SELECT ON SCHEMA bronze TO `data-engineers`;
+-- GRANT USE SCHEMA, CREATE TABLE, MODIFY, SELECT ON SCHEMA silver TO `data-engineers`;
+-- GRANT USE SCHEMA, CREATE TABLE, MODIFY, SELECT ON SCHEMA gold   TO `data-engineers`;
+-- GRANT USE SCHEMA, CREATE TABLE, MODIFY, SELECT ON SCHEMA ops    TO `data-engineers`;
+-- GRANT USE SCHEMA, SELECT ON SCHEMA gold TO `data-analysts`;
+
+-- COMMAND ----------
+
+SHOW SCHEMAS IN asx_dev;
