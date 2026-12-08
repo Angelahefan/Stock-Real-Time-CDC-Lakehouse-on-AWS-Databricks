@@ -1,0 +1,180 @@
+"""Unit tests for Kafka publishing (mock producer).
+
+Delivery acknowledgments, bounded retry on a full local queue, and
+failure accounting. No broker is needed: ``FakeProducer`` mimics the
+subset of the confluent-kafka ``Producer`` API used by ``publish_bars``
+(``produce`` / ``poll`` / ``flush`` plus ``on_delivery`` callbacks).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from ingestion.intraday_index_ingest import (
+    Bar,
+    publish_bars,
+    serialize_bar,
+)
+
+
+class FakeMessage:
+    """Minimal stand-in for a confluent-kafka ``Message``."""
+
+    def __init__(self, topic: str, partition: int, offset: int,
+                 key: bytes, value: bytes) -> None:
+        self._topic = topic
+        self._partition = partition
+        self._offset = offset
+        self._key = key
+        self._value = value
+
+    def topic(self) -> str:
+        return self._topic
+
+    def partition(self) -> int:
+        return self._partition
+
+    def offset(self) -> int:
+        return self._offset
+
+    def key(self) -> bytes:
+        return self._key
+
+    def value(self) -> bytes:
+        return self._value
+
+
+class FakeError:
+    """Stand-in for a confluent-kafka delivery error."""
+
+    def __init__(self, message: str) -> None:
+        self._message = message
+
+    def __str__(self) -> str:
+        return self._message
+
+
+class FakeProducer:
+    """In-memory producer with confluent-kafka-compatible delivery flow.
+
+    ``produce`` queues the record; ``poll``/``flush`` invoke the delivery
+    callbacks. Keys in ``fail_keys`` are delivered with an error.
+    When ``buffer_error_on_first_produce`` is set, the first ``produce``
+    call raises ``BufferError`` (full local queue) exactly once.
+    """
+
+    def __init__(
+        self,
+        fail_keys: set[bytes] | None = None,
+        buffer_error_on_first_produce: bool = False,
+    ) -> None:
+        self.messages: list[dict] = []
+        self.pending: list[tuple[dict, object]] = []
+        self.fail_keys = set(fail_keys or [])
+        self._buffer_error_armed = buffer_error_on_first_produce
+        self.flush_calls: list[float | None] = []
+        self.poll_calls = 0
+
+    def produce(self, topic, key=None, value=None, on_delivery=None):
+        if self._buffer_error_armed:
+            self._buffer_error_armed = False
+            raise BufferError("Local queue full")
+        record = {
+            "topic": topic,
+            "key": key,
+            "value": value,
+            "partition": 0,
+            "offset": len(self.messages),
+        }
+        self.messages.append(record)
+        self.pending.append((record, on_delivery))
+
+    def poll(self, timeout=0):
+        self.poll_calls += 1
+        pending, self.pending = self.pending, []
+        for record, on_delivery in pending:
+            err = None
+            if record["key"] in self.fail_keys:
+                err = FakeError("mock delivery failure")
+            message = FakeMessage(
+                record["topic"], record["partition"], record["offset"],
+                record["key"], record["value"],
+            )
+            if on_delivery is not None:
+                on_delivery(err, message)
+
+    def flush(self, timeout=None):
+        self.flush_calls.append(timeout)
+        self.poll(0)
+        return 0
+
+
+def _bar(minute: int, close: float = 8505.0) -> Bar:
+    return Bar(
+        "^AXJO", datetime(2026, 12, 7, 23, minute, tzinfo=UTC),
+        8500.0, 8510.0, 8495.0, close, 123456,
+    )
+
+
+def test_publish_all_acked() -> None:
+    producer = FakeProducer()
+    bars = [_bar(0), _bar(5)]
+    result = publish_bars(producer, "asx_index_5m", bars, sleep=lambda _: None)
+    assert result.attempted == 2
+    assert result.acked == 2
+    assert result.failed == 0
+    assert result.errors == []
+    assert producer.flush_calls  # flush is always called before exit
+    assert len(producer.messages) == 2
+    key, value = serialize_bar(bars[0])
+    assert producer.messages[0]["topic"] == "asx_index_5m"
+    assert producer.messages[0]["key"] == key.encode("utf-8")
+    assert producer.messages[0]["value"] == value
+
+
+def test_publish_delivery_error_counts_failed() -> None:
+    _, value0 = serialize_bar(_bar(0))
+    key0, _ = serialize_bar(_bar(0))
+    producer = FakeProducer(fail_keys={key0.encode("utf-8")})
+    result = publish_bars(
+        producer, "asx_index_5m", [_bar(0), _bar(5)], sleep=lambda _: None
+    )
+    assert result.acked == 1
+    assert result.failed == 1
+    assert any("mock delivery failure" in e for e in result.errors)
+    assert producer.messages[0]["value"] == value0
+
+
+def test_publish_buffer_error_retried_then_acked() -> None:
+    producer = FakeProducer(buffer_error_on_first_produce=True)
+    result = publish_bars(
+        producer, "asx_index_5m", [_bar(0), _bar(5)], sleep=lambda _: None
+    )
+    assert result.acked == 2
+    assert result.failed == 0
+    assert len(producer.messages) == 2
+
+
+def test_publish_empty_list_still_flushes() -> None:
+    producer = FakeProducer()
+    result = publish_bars(producer, "asx_index_5m", [], sleep=lambda _: None)
+    assert result.attempted == 0
+    assert result.acked == 0
+    assert result.failed == 0
+    assert producer.flush_calls == [30.0]
+
+
+def test_publish_unacked_messages_count_as_failed() -> None:
+    """A producer that never invokes callbacks must not report success."""
+
+    class SilentProducer(FakeProducer):
+        def poll(self, timeout=0):
+            self.poll_calls += 1  # deliver nothing, ever
+
+    producer = SilentProducer()
+    result = publish_bars(
+        producer, "asx_index_5m", [_bar(0)], sleep=lambda _: None
+    )
+    assert result.acked == 0
+    assert result.failed == 1
+    assert any("not acknowledged" in e for e in result.errors)
