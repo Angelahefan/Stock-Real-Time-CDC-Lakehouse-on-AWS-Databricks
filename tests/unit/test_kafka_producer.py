@@ -178,3 +178,54 @@ def test_publish_unacked_messages_count_as_failed() -> None:
     assert result.acked == 0
     assert result.failed == 1
     assert any("not acknowledged" in e for e in result.errors)
+
+
+def test_verify_topic_partitions_tolerates_concurrent_create(monkeypatch) -> None:
+    """If the topic appears between the metadata check and the create call
+    (TOPIC_ALREADY_EXISTS), the check must read the real partition count
+    instead of failing. Regression test for the I6 round-trip failure on
+    2026-12-08, where the test topic was created just before this check."""
+    from ingestion.intraday_index_ingest import verify_topic_partitions
+
+    class FakeTopic:
+        def __init__(self, error, partitions):
+            self.error = error
+            self.partitions = partitions
+
+    class FakeMetadata:
+        def __init__(self, topics):
+            self.topics = topics
+
+    class FakeKafkaException(Exception):
+        """Stand-in for cimpl.KafkaException (only its message matters)."""
+
+    class FakeFuture:
+        def result(self, timeout=None):
+            raise FakeKafkaException(
+                "KafkaError{code=TOPIC_ALREADY_EXISTS,val=36,"
+                "str=\"Topic 'asx_index_5m_test' already exists.\"}"
+            )
+
+    class FakeAdmin:
+        def __init__(self, config):
+            self.calls = 0
+
+        def list_topics(self, topic=None, timeout=None):
+            self.calls += 1
+            if self.calls == 1:
+                # Metadata has not propagated the just-created topic yet.
+                return FakeMetadata({topic: FakeTopic("error", {})})
+            return FakeMetadata({topic: FakeTopic(None, {0: object()})})
+
+        def create_topics(self, topics):
+            return {topics[0].topic: FakeFuture()}
+
+    class FakeNewTopic:
+        def __init__(self, topic, num_partitions, replication_factor):
+            self.topic = topic
+
+    monkeypatch.setattr(
+        "confluent_kafka.admin.AdminClient", FakeAdmin
+    )
+    monkeypatch.setattr("confluent_kafka.admin.NewTopic", FakeNewTopic)
+    assert verify_topic_partitions("localhost:9092", "asx_index_5m_test") == 1
