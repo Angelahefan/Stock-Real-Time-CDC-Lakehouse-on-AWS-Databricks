@@ -1,1 +1,32 @@
-IiIiVGFibGUgY3JlYXRpb24sIE1FUkdFIGhlbHBlcnMgYW5kIENERiBjdXJzb3IgaGVscGVycy4KClBoYXNlIDE6IGludGVyZmFjZSBzdHViIG9ubHkuIEltcGxlbWVudGVkIGluIFBoYXNlIDMgKFRyYW5zZm9ybWF0aW9uKS4KIiIiCgpmcm9tIF9fZnV0dXJlX18gaW1wb3J0IGFubm90YXRpb25zCgpmcm9tIHR5cGluZyBpbXBvcnQgQW55CgoKZGVmIGVuc3VyZV90YWJsZXMoc3Bhcms6IEFueSwgY2F0YWxvZzogc3RyKSAtPiBOb25lOgogICAgIiIiQ3JlYXRlIEJyb256ZSAvIFNpbHZlciAvIEdvbGQgLyBPcHMgdGFibGVzIGlmIHRoZXkgZG8gbm90IGV4aXN0LgoKICAgIFJhaXNlcyBOb3RJbXBsZW1lbnRlZEVycm9yIHVudGlsIFBoYXNlIDMgaW1wbGVtZW50cyBpdC4KICAgICIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigiZW5zdXJlX3RhYmxlcyBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSAzIikKCgpkZWYgbWVyZ2Vfc2lsdmVyKGJhdGNoX2RmOiBBbnksIGNhdGFsb2c6IHN0cikgLT4gTm9uZToKICAgICIiIklkZW1wb3RlbnRseSBNRVJHRSBvbmUgbWljcm8tYmF0Y2ggaW50byBTaWx2ZXIuCgogICAgUmFpc2VzIE5vdEltcGxlbWVudGVkRXJyb3IgdW50aWwgUGhhc2UgMyBpbXBsZW1lbnRzIGl0LgogICAgIiIiCiAgICByYWlzZSBOb3RJbXBsZW1lbnRlZEVycm9yKCJtZXJnZV9zaWx2ZXIgaXMgaW1wbGVtZW50ZWQgaW4gUGhhc2UgMyIpCgoKZGVmIGdldF9jZGZfY3Vyc29yKHNwYXJrOiBBbnksIGNvbnN1bWVyX25hbWU6IHN0cikgLT4gaW50OgogICAgIiIiUmV0dXJuIHRoZSBsYXN0IGNvbW1pdHRlZCBDREYgdmVyc2lvbiBmb3IgYSBHb2xkIGNvbnN1bWVyLgoKICAgIFJhaXNlcyBOb3RJbXBsZW1lbnRlZEVycm9yIHVudGlsIFBoYXNlIDMgaW1wbGVtZW50cyBpdC4KICAgICIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigiZ2V0X2NkZl9jdXJzb3IgaXMgaW1wbGVtZW50ZWQgaW4gUGhhc2UgMyIpCg==
+"""Table creation, MERGE helpers and CDF cursor helpers.
+
+Phase 1: interface stub only. Implemented in Phase 3 (Transformation).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def ensure_tables(spark: Any, catalog: str) -> None:
+    """Create Bronze / Silver / Gold / Ops tables if they do not exist.
+
+    Raises NotImplementedError until Phase 3 implements it.
+    """
+    raise NotImplementedError("ensure_tables is implemented in Phase 3")
+
+
+def merge_silver(batch_df: Any, catalog: str) -> None:
+    """Idempotently MERGE one micro-batch into Silver.
+
+    Raises NotImplementedError until Phase 3 implements it.
+    """
+    raise NotImplementedError("merge_silver is implemented in Phase 3")
+
+
+def get_cdf_cursor(spark: Any, consumer_name: str) -> int:
+    """Return the last committed CDF version for a Gold consumer.
+
+    Raises NotImplementedError until Phase 3 implements it.
+    """
+    raise NotImplementedError("get_cdf_cursor is implemented in Phase 3")
