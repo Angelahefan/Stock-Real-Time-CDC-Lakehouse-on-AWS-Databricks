@@ -1,1 +1,15 @@
-IyBEYXRhYnJpY2tzIG5vdGVib29rIHNvdXJjZQojIFBoYXNlIDEgc3R1YjogS2Fma2EgLT4gQnJvbnplLiBJbXBsZW1lbnRlZCBpbiBQaGFzZSAzIChUcmFuc2Zvcm1hdGlvbikuCiMgVGhpbiBlbnRyeXBvaW50IG9ubHkg4oCUIHNoYXJlZCBsb2dpYyBsaXZlcyBpbiBzcmMvYXN4X2luZGV4Ly4KCiMgQ09NTUFORCAtLS0tLS0tLS0tCgojIFdpZGdldHM6IGVudiAoZGV2KSwgbW9kZSAoY29udGludW91cyAvIGF2YWlsYWJsZV9ub3cpCmRidXRpbHMud2lkZ2V0cy50ZXh0KCJlbnYiLCAiZGV2IikKZGJ1dGlscy53aWRnZXRzLnRleHQoIm1vZGUiLCAiY29udGludW91cyIpCgojIENPTU1BTkQgLS0tLS0tLS0tLQoKIyBUT0RPIChQaGFzZSAzKTogcmVhZFN0cmVhbSBLYWZrYSB0b3BpYyBhc3hfaW5kZXhfNW0gLT4gYXN4X2Rldi5icm9uemUua2Fma2FfYXN4X2luZGV4CiMgd2l0aCBhIGRlZGljYXRlZCBjaGVja3BvaW50IHVuZGVyIHRoZSBvcHMuY2hlY2twb2ludHMgdm9sdW1lLgpyYWlzZSBOb3RJbXBsZW1lbnRlZEVycm9yKCJicm9uemVfa2Fma2Ffc3RyZWFtIGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDMiKQo=
+# Databricks notebook source
+# Phase 1 stub: Kafka -> Bronze. Implemented in Phase 3 (Transformation).
+# Thin entrypoint only — shared logic lives in src/asx_index/.
+
+# COMMAND ----------
+
+# Widgets: env (dev), mode (continuous / available_now)
+dbutils.widgets.text("env", "dev")
+dbutils.widgets.text("mode", "continuous")
+
+# COMMAND ----------
+
+# TODO (Phase 3): readStream Kafka topic asx_index_5m -> asx_dev.bronze.kafka_asx_index
+# with a dedicated checkpoint under the ops.checkpoints volume.
+raise NotImplementedError("bronze_kafka_stream is implemented in Phase 3")
