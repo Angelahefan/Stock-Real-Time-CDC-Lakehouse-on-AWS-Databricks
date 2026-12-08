@@ -1,1 +1,120 @@
-IiIiVHlwZWQgY29uZmlndXJhdGlvbiBsb2FkZXIvdmFsaWRhdG9yIGZvciBjb25maWcvYXN4X2luZGV4Lmpzb24uCgpQaGFzZSAxOiB0aGlzIG1vZHVsZSBpcyByZWFsIGFuZCB0ZXN0ZWQuIEl0IGVuZm9yY2VzIHRoZSBQaGFzZSAxIMKnMy4xIGNvbnRyYWN0CmFuZCBmYWlscyBmYXN0IG9uIGludmFsaWQgY29uZmlndXJhdGlvbi4gTm8gc2VjcmV0cyBhcmUgcmVhZCBmcm9tIHRoZSBKU09OCmZpbGUg4oCUIEthZmthIGJvb3RzdHJhcCAvIGNyZWRlbnRpYWxzIGNvbWUgZnJvbSB0aGUgZW52aXJvbm1lbnQuCiIiIgoKZnJvbSBfX2Z1dHVyZV9fIGltcG9ydCBhbm5vdGF0aW9ucwoKaW1wb3J0IGpzb24KaW1wb3J0IHJlCmZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAoKUkVRVUlSRURfS0VZUyA9IHsKICAgICJzeW1ib2wiOiBzdHIsCiAgICAiaW50ZXJ2YWwiOiBzdHIsCiAgICAidGltZXpvbmUiOiBzdHIsCiAgICAic2Vzc2lvbl9zdGFydCI6IHN0ciwKICAgICJzZXNzaW9uX2VuZCI6IHN0ciwKICAgICJrYWZrYV90b3BpYyI6IHN0ciwKICAgICJjYXRhbG9nIjogc3RyLAogICAgInNjaGVtYXMiOiBkaWN0LAogICAgImRlZHVwX2tleXMiOiBsaXN0LAogICAgInZvbHVtZV9udWxsX3BvbGljeSI6IHN0ciwKICAgICJzdHJlYW1pbmdfbGF0ZW5lc3NfbWludXRlcyI6IGludCwKICAgICJhdXRvbWF0aWNfbGF0ZV9wcm9jZXNzaW5nX2hvdXJzIjogaW50LAogICAgImhpc3RvcmljYWxfYmFja2ZpbGxfZW5hYmxlZCI6IGJvb2wsCn0KClNVUFBPUlRFRF9JTlRFUlZBTFMgPSB7IjVtIn0KU1VQUE9SVEVEX1ZPTFVNRV9OVUxMX1BPTElDSUVTID0geyJwcmVzZXJ2ZV9udWxsIn0KU0NIRU1BX0tFWVMgPSB7ImJyb256ZSIsICJzaWx2ZXIiLCAiZ29sZCIsICJvcHMifQpfU0VTU0lPTl9USU1FX1JFID0gcmUuY29tcGlsZShyIl4oWzAxXVxkfDJbMC0zXSk6WzAtNV1cZCQiKQoKCmNsYXNzIENvbmZpZ0Vycm9yKFZhbHVlRXJyb3IpOgogICAgIiIiUmFpc2VkIHdoZW4gY29uZmlndXJhdGlvbiBpcyBtaXNzaW5nLCBtaXN0eXBlZCwgb3Igb3V0IG9mIHJhbmdlLiIiIgoKCmRlZiBfaXNfaW50X25vdF9ib29sKHZhbHVlOiBvYmplY3QpIC0+IGJvb2w6CiAgICByZXR1cm4gaXNpbnN0YW5jZSh2YWx1ZSwgaW50KSBhbmQgbm90IGlzaW5zdGFuY2UodmFsdWUsIGJvb2wpCgoKZGVmIGxvYWRfY29uZmlnKHBhdGg6IHN0ciB8IFBhdGgpIC0+IGRpY3Q6CiAgICAiIiJMb2FkIGFuZCB2YWxpZGF0ZSBjb25maWcvYXN4X2luZGV4Lmpzb24uIFJldHVybnMgdGhlIHZhbGlkYXRlZCBkaWN0LiIiIgogICAgcGF0aCA9IFBhdGgocGF0aCkKICAgIHRyeToKICAgICAgICByYXcgPSBqc29uLmxvYWRzKHBhdGgucmVhZF90ZXh0KGVuY29kaW5nPSJ1dGYtOCIpKQogICAgZXhjZXB0IEZpbGVOb3RGb3VuZEVycm9yIGFzIGV4YzoKICAgICAgICByYWlzZSBDb25maWdFcnJvcihmIkNvbmZpZyBmaWxlIG5vdCBmb3VuZDoge3BhdGh9IikgZnJvbSBleGMKICAgIGV4Y2VwdCBqc29uLkpTT05EZWNvZGVFcnJvciBhcyBleGM6CiAgICAgICAgcmFpc2UgQ29uZmlnRXJyb3IoZiJDb25maWcgZmlsZSBpcyBub3QgdmFsaWQgSlNPTjoge3BhdGh9OiB7ZXhjfSIpIGZyb20gZXhjCiAgICBpZiBub3QgaXNpbnN0YW5jZShyYXcsIGRpY3QpOgogICAgICAgIHJhaXNlIENvbmZpZ0Vycm9yKCJDb25maWcgbXVzdCBiZSBhIEpTT04gb2JqZWN0IikKICAgIHJldHVybiB2YWxpZGF0ZV9jb25maWcocmF3KQoKCmRlZiB2YWxpZGF0ZV9jb25maWcocmF3OiBkaWN0KSAtPiBkaWN0OgogICAgIiIiVmFsaWRhdGUgYW4gYWxyZWFkeS1sb2FkZWQgY29uZmlnIGRpY3QuIFJldHVybnMgaXQgdW5jaGFuZ2VkLiIiIgogICAgZm9yIGtleSwgZXhwZWN0ZWQgaW4gUkVRVUlSRURfS0VZUy5pdGVtcygpOgogICAgICAgIGlmIGtleSBub3QgaW4gcmF3OgogICAgICAgICAgICByYWlzZSBDb25maWdFcnJvcihmIk1pc3NpbmcgcmVxdWlyZWQgY29uZmlnIGtleToge2tleX0iKQogICAgICAgIHZhbHVlID0gcmF3W2tleV0KICAgICAgICBpZiBleHBlY3RlZCBpcyBpbnQ6CiAgICAgICAgICAgIGlmIG5vdCBfaXNfaW50X25vdF9ib29sKHZhbHVlKToKICAgICAgICAgICAgICAgIHJhaXNlIENvbmZpZ0Vycm9yKAogICAgICAgICAgICAgICAgICAgIGYiQ29uZmlnIGtleSB7a2V5IXJ9IG11c3QgYmUgYW4gaW50ZWdlciwgZ290IHt0eXBlKHZhbHVlKS5fX25hbWVfX30iCiAgICAgICAgICAgICAgICApCiAgICAgICAgZWxpZiBleHBlY3RlZCBpcyBib29sOgogICAgICAgICAgICBpZiBub3QgaXNpbnN0YW5jZSh2YWx1ZSwgYm9vbCk6CiAgICAgICAgICAgICAgICByYWlzZSBDb25maWdFcnJvcigKICAgICAgICAgICAgICAgICAgICBmIkNvbmZpZyBrZXkge2tleSFyfSBtdXN0IGJlIGEgYm9vbGVhbiwgZ290IHt0eXBlKHZhbHVlKS5fX25hbWVfX30iCiAgICAgICAgICAgICAgICApCiAgICAgICAgZWxpZiBub3QgaXNpbnN0YW5jZSh2YWx1ZSwgZXhwZWN0ZWQpOgogICAgICAgICAgICByYWlzZSBDb25maWdFcnJvcigKICAgICAgICAgICAgICAgIGYiQ29uZmlnIGtleSB7a2V5IXJ9IG11c3QgYmUge2V4cGVjdGVkLl9fbmFtZV9ffSwgIgogICAgICAgICAgICAgICAgZiJnb3Qge3R5cGUodmFsdWUpLl9fbmFtZV9ffSIKICAgICAgICAgICAgKQoKICAgIGlmIHJhd1siaW50ZXJ2YWwiXSBub3QgaW4gU1VQUE9SVEVEX0lOVEVSVkFMUzoKICAgICAgICByYWlzZSBDb25maWdFcnJvcihmIlVuc3VwcG9ydGVkIGludGVydmFsOiB7cmF3WydpbnRlcnZhbCddIXJ9IikKICAgIGlmIHJhd1sidm9sdW1lX251bGxfcG9saWN5Il0gbm90IGluIFNVUFBPUlRFRF9WT0xVTUVfTlVMTF9QT0xJQ0lFUzoKICAgICAgICByYWlzZSBDb25maWdFcnJvcigKICAgICAgICAgICAgZiJVbnN1cHBvcnRlZCB2b2x1bWVfbnVsbF9wb2xpY3k6IHtyYXdbJ3ZvbHVtZV9udWxsX3BvbGljeSddIXJ9IgogICAgICAgICkKICAgIGZvciBrZXkgaW4gKCJzZXNzaW9uX3N0YXJ0IiwgInNlc3Npb25fZW5kIik6CiAgICAgICAgaWYgbm90IF9TRVNTSU9OX1RJTUVfUkUubWF0Y2gocmF3W2tleV0pOgogICAgICAgICAgICByYWlzZSBDb25maWdFcnJvcihmIkludmFsaWQgc2Vzc2lvbiB0aW1lIHtrZXl9PXtyYXdba2V5XSFyfSwgZXhwZWN0ZWQgSEg6TU0iKQogICAgaWYgcmF3WyJzZXNzaW9uX3N0YXJ0Il0gPj0gcmF3WyJzZXNzaW9uX2VuZCJdOgogICAgICAgIHJhaXNlIENvbmZpZ0Vycm9yKCJzZXNzaW9uX3N0YXJ0IG11c3QgYmUgZWFybGllciB0aGFuIHNlc3Npb25fZW5kIikKCiAgICB0cnk6CiAgICAgICAgaW1wb3J0IHpvbmVpbmZvCgogICAgICAgIHpvbmVpbmZvLlpvbmVJbmZvKHJhd1sidGltZXpvbmUiXSkKICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZXhjOgogICAgICAgIHJhaXNlIENvbmZpZ0Vycm9yKGYiSW52YWxpZCB0aW1lem9uZToge3Jhd1sndGltZXpvbmUnXSFyfSIpIGZyb20gZXhjCgogICAgc2NoZW1hcyA9IHJhd1sic2NoZW1hcyJdCiAgICBpZiBzZXQoc2NoZW1hcykgIT0gU0NIRU1BX0tFWVM6CiAgICAgICAgcmFpc2UgQ29uZmlnRXJyb3IoZiJzY2hlbWFzIG11c3QgY29udGFpbiBleGFjdGx5IHtzb3J0ZWQoU0NIRU1BX0tFWVMpfSIpCiAgICBpZiBhbnkobm90IGlzaW5zdGFuY2Uodiwgc3RyKSBvciBub3QgdiBmb3IgdiBpbiBzY2hlbWFzLnZhbHVlcygpKToKICAgICAgICByYWlzZSBDb25maWdFcnJvcigic2NoZW1hIG5hbWVzIG11c3QgYmUgbm9uLWVtcHR5IHN0cmluZ3MiKQogICAgaWYgbm90IHJhd1siZGVkdXBfa2V5cyJdIG9yIGFueSgKICAgICAgICBub3QgaXNpbnN0YW5jZShrLCBzdHIpIG9yIG5vdCBrIGZvciBrIGluIHJhd1siZGVkdXBfa2V5cyJdCiAgICApOgogICAgICAgIHJhaXNlIENvbmZpZ0Vycm9yKCJkZWR1cF9rZXlzIG11c3QgYmUgYSBub24tZW1wdHkgbGlzdCBvZiBzdHJpbmdzIikKCiAgICBjbGFzc2lmaWNhdGlvbl9taW51dGVzID0gcmF3WyJzdHJlYW1pbmdfbGF0ZW5lc3NfbWludXRlcyJdCiAgICBhdXRvbWF0aWNfbWludXRlcyA9IHJhd1siYXV0b21hdGljX2xhdGVfcHJvY2Vzc2luZ19ob3VycyJdICogNjAKICAgIGlmIGNsYXNzaWZpY2F0aW9uX21pbnV0ZXMgPD0gMDoKICAgICAgICByYWlzZSBDb25maWdFcnJvcigic3RyZWFtaW5nX2xhdGVuZXNzX21pbnV0ZXMgbXVzdCBiZSBhIHBvc2l0aXZlIGludGVnZXIiKQogICAgaWYgcmF3WyJhdXRvbWF0aWNfbGF0ZV9wcm9jZXNzaW5nX2hvdXJzIl0gPD0gMDoKICAgICAgICByYWlzZSBDb25maWdFcnJvcigiYXV0b21hdGljX2xhdGVfcHJvY2Vzc2luZ19ob3VycyBtdXN0IGJlIGEgcG9zaXRpdmUgaW50ZWdlciIpCiAgICBpZiBhdXRvbWF0aWNfbWludXRlcyA8PSBjbGFzc2lmaWNhdGlvbl9taW51dGVzOgogICAgICAgIHJhaXNlIENvbmZpZ0Vycm9yKAogICAgICAgICAgICAiYXV0b21hdGljX2xhdGVfcHJvY2Vzc2luZ19ob3VycyAoY29udmVydGVkIHRvIG1pbnV0ZXMpIG11c3QgYmUgIgogICAgICAgICAgICAic3RyaWN0bHkgZ3JlYXRlciB0aGFuIHN0cmVhbWluZ19sYXRlbmVzc19taW51dGVzIgogICAgICAgICkKICAgIHJldHVybiByYXcK
+"""Typed configuration loader/validator for config/asx_index.json.
+
+Phase 1: this module is real and tested. It enforces the Phase 1 §3.1 contract
+and fails fast on invalid configuration. No secrets are read from the JSON
+file — Kafka bootstrap / credentials come from the environment.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+REQUIRED_KEYS = {
+    "symbol": str,
+    "interval": str,
+    "timezone": str,
+    "session_start": str,
+    "session_end": str,
+    "kafka_topic": str,
+    "catalog": str,
+    "schemas": dict,
+    "dedup_keys": list,
+    "volume_null_policy": str,
+    "streaming_lateness_minutes": int,
+    "automatic_late_processing_hours": int,
+    "historical_backfill_enabled": bool,
+}
+
+SUPPORTED_INTERVALS = {"5m"}
+SUPPORTED_VOLUME_NULL_POLICIES = {"preserve_null"}
+SCHEMA_KEYS = {"bronze", "silver", "gold", "ops"}
+_SESSION_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class ConfigError(ValueError):
+    """Raised when configuration is missing, mistyped, or out of range."""
+
+
+def _is_int_not_bool(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def load_config(path: str | Path) -> dict:
+    """Load and validate config/asx_index.json. Returns the validated dict."""
+    path = Path(path)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ConfigError(f"Config file not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"Config file is not valid JSON: {path}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError("Config must be a JSON object")
+    return validate_config(raw)
+
+
+def validate_config(raw: dict) -> dict:
+    """Validate an already-loaded config dict. Returns it unchanged."""
+    for key, expected in REQUIRED_KEYS.items():
+        if key not in raw:
+            raise ConfigError(f"Missing required config key: {key}")
+        value = raw[key]
+        if expected is int:
+            if not _is_int_not_bool(value):
+                raise ConfigError(
+                    f"Config key {key!r} must be an integer, got {type(value).__name__}"
+                )
+        elif expected is bool:
+            if not isinstance(value, bool):
+                raise ConfigError(
+                    f"Config key {key!r} must be a boolean, got {type(value).__name__}"
+                )
+        elif not isinstance(value, expected):
+            raise ConfigError(
+                f"Config key {key!r} must be {expected.__name__}, "
+                f"got {type(value).__name__}"
+            )
+
+    if raw["interval"] not in SUPPORTED_INTERVALS:
+        raise ConfigError(f"Unsupported interval: {raw['interval']!r}")
+    if raw["volume_null_policy"] not in SUPPORTED_VOLUME_NULL_POLICIES:
+        raise ConfigError(
+            f"Unsupported volume_null_policy: {raw['volume_null_policy']!r}"
+        )
+    for key in ("session_start", "session_end"):
+        if not _SESSION_TIME_RE.match(raw[key]):
+            raise ConfigError(f"Invalid session time {key}={raw[key]!r}, expected HH:MM")
+    if raw["session_start"] >= raw["session_end"]:
+        raise ConfigError("session_start must be earlier than session_end")
+
+    try:
+        import zoneinfo
+
+        zoneinfo.ZoneInfo(raw["timezone"])
+    except Exception as exc:
+        raise ConfigError(f"Invalid timezone: {raw['timezone']!r}") from exc
+
+    schemas = raw["schemas"]
+    if set(schemas) != SCHEMA_KEYS:
+        raise ConfigError(f"schemas must contain exactly {sorted(SCHEMA_KEYS)}")
+    if any(not isinstance(v, str) or not v for v in schemas.values()):
+        raise ConfigError("schema names must be non-empty strings")
+    if not raw["dedup_keys"] or any(
+        not isinstance(k, str) or not k for k in raw["dedup_keys"]
+    ):
+        raise ConfigError("dedup_keys must be a non-empty list of strings")
+
+    classification_minutes = raw["streaming_lateness_minutes"]
+    automatic_minutes = raw["automatic_late_processing_hours"] * 60
+    if classification_minutes <= 0:
+        raise ConfigError("streaming_lateness_minutes must be a positive integer")
+    if raw["automatic_late_processing_hours"] <= 0:
+        raise ConfigError("automatic_late_processing_hours must be a positive integer")
+    if automatic_minutes <= classification_minutes:
+        raise ConfigError(
+            "automatic_late_processing_hours (converted to minutes) must be "
+            "strictly greater than streaming_lateness_minutes"
+        )
+    return raw
