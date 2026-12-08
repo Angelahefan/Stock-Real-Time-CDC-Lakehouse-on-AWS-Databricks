@@ -3,6 +3,10 @@
 # Implemented in Phase 6 (Monitoring).
 # Thin entrypoint only.
 
+# dbutils is provided by the Databricks runtime; made explicit so local
+# lint (ruff) does not flag an undefined name.
+dbutils = globals().get("dbutils")
+
 # COMMAND ----------
 
 # Widgets: env (dev)
