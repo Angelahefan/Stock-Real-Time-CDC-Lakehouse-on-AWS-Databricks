@@ -1,1 +1,7 @@
-LS0gRmFpbGVkIHBpcGVsaW5lIHJ1bnMgaW4gdGhlIGxhc3QgMjQgaG91cnMuCi0tIFBoYXNlIDE6IHF1ZXJ5IG9ubHk7IHRoZSBvcHMucGlwZWxpbmVfcnVucyB0YWJsZSBpcyBjcmVhdGVkIGluIFBoYXNlIDUuClNFTEVDVCAqCkZST00gYXN4X2Rldi5vcHMucGlwZWxpbmVfcnVucwpXSEVSRSBzdGF0dXMgPSAnRkFJTEVEJwogIEFORCBzdGFydGVkX2F0ID4gY3VycmVudF90aW1lc3RhbXAoKSAtIElOVEVSVkFMIDI0IEhPVVJTCk9SREVSIEJZIHN0YXJ0ZWRfYXQgREVTQzsK
+-- Failed pipeline runs in the last 24 hours.
+-- Phase 1: query only; the ops.pipeline_runs table is created in Phase 5.
+SELECT *
+FROM asx_dev.ops.pipeline_runs
+WHERE status = 'FAILED'
+  AND started_at > current_timestamp() - INTERVAL 24 HOURS
+ORDER BY started_at DESC;
