@@ -70,7 +70,7 @@ BAR_INTERVAL = timedelta(minutes=5)
 # Polls shortly after the 16:00 close still collect the final bars of the
 # day (the 15:55 bar is only publishable after 16:01). This is a fetch
 # grace window, not an extension of the trading session.
-FETCH_GRACE_AFTER_CLOSE_MINUTES = 15
+FETCH_GRACE_AFTER_CLOSE_MINUTES = 30
 
 MAX_YAHOO_ATTEMPTS = 3
 BACKOFF_BASE_SECONDS = 2.0
