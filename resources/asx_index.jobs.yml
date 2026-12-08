@@ -1,1 +1,64 @@
-IyBNaW5pbWFsIHZhbGlkIGRldiBqb2Igc2NhZmZvbGQg4oCUIFBoYXNlIDEuCiMgRG8gTk9UIHNjaGVkdWxlIHVuZmluaXNoZWQgdGFza3MuIFN0cmVhbWluZyBqb2JzIG11c3Qgc3RhcnQgaW5kZXBlbmRlbnRseTsKIyBubyBzZXF1ZW50aWFsIGRlcGVuZGVuY3kgYW1vbmcgbmV2ZXItZW5kaW5nIHN0cmVhbXMuIEpvYiB3aXJpbmcsIHRyaWdnZXJzCiMgYW5kIGNvbXB1dGUgYXJlIGZpbmFsaXNlZCBpbiBQaGFzZSA3LiBUaGVzZSBhcmUgcmVzb3VyY2Uga2V5cywgbm90IGRlcGxveWVkCiMgam9iIElEcy4KcmVzb3VyY2VzOgogIGpvYnM6CiAgICBhc3hfYnJvbnplX3N0cmVhbToKICAgICAgbmFtZTogIltkZXZdIGFzeF9icm9uemVfc3RyZWFtIgogICAgICB0YXNrczoKICAgICAgICAtIHRhc2tfa2V5OiBicm9uemVfa2Fma2Ffc3RyZWFtCiAgICAgICAgICBub3RlYm9va190YXNrOgogICAgICAgICAgICBub3RlYm9va19wYXRoOiAvbm90ZWJvb2tzL2Jyb256ZV9rYWZrYV9zdHJlYW0KICAgICAgICAgICAgYmFzZV9wYXJhbWV0ZXJzOgogICAgICAgICAgICAgIGVudjogZGV2CiAgICBhc3hfc2lsdmVyX3N0cmVhbToKICAgICAgbmFtZTogIltkZXZdIGFzeF9zaWx2ZXJfc3RyZWFtIgogICAgICB0YXNrczoKICAgICAgICAtIHRhc2tfa2V5OiBzaWx2ZXJfZXZlbnRzCiAgICAgICAgICBub3RlYm9va190YXNrOgogICAgICAgICAgICBub3RlYm9va19wYXRoOiAvbm90ZWJvb2tzL3NpbHZlcl9ldmVudHMKICAgICAgICAgICAgYmFzZV9wYXJhbWV0ZXJzOgogICAgICAgICAgICAgIGVudjogZGV2CiAgICBhc3hfZ29sZF9iYXRjaDoKICAgICAgbmFtZTogIltkZXZdIGFzeF9nb2xkX2JhdGNoIgogICAgICB0YXNrczoKICAgICAgICAtIHRhc2tfa2V5OiBnb2xkX3N0YXJfc2NoZW1hCiAgICAgICAgICBub3RlYm9va190YXNrOgogICAgICAgICAgICBub3RlYm9va19wYXRoOiAvbm90ZWJvb2tzL2dvbGRfc3Rhcl9zY2hlbWEKICAgICAgICAgICAgYmFzZV9wYXJhbWV0ZXJzOgogICAgICAgICAgICAgIGVudjogZGV2CiAgICBhc3hfbW9uaXRvcmluZzoKICAgICAgbmFtZTogIltkZXZdIGFzeF9tb25pdG9yaW5nIgogICAgICB0YXNrczoKICAgICAgICAtIHRhc2tfa2V5OiBmcmVzaG5lc3NfY2hlY2tzCiAgICAgICAgICBub3RlYm9va190YXNrOgogICAgICAgICAgICBub3RlYm9va19wYXRoOiAvb3BzL2ZyZXNobmVzc19jaGVja3MKICAgICAgICAgICAgYmFzZV9wYXJhbWV0ZXJzOgogICAgICAgICAgICAgIGVudjogZGV2CiAgICBhc3hfZW9kX3JlY29uY2lsaWF0aW9uOgogICAgICBuYW1lOiAiW2Rldl0gYXN4X2VvZF9yZWNvbmNpbGlhdGlvbiIKICAgICAgdGFza3M6CiAgICAgICAgLSB0YXNrX2tleTogcmVjb25fZW9kCiAgICAgICAgICBub3RlYm9va190YXNrOgogICAgICAgICAgICBub3RlYm9va19wYXRoOiAvb3BzL3JlY29uX2VvZAogICAgICAgICAgICBiYXNlX3BhcmFtZXRlcnM6CiAgICAgICAgICAgICAgZW52OiBkZXYKICAgIGFzeF9oaXN0b3JpY2FsX2JhY2tmaWxsOgogICAgICBuYW1lOiAiW2Rldl0gYXN4X2hpc3RvcmljYWxfYmFja2ZpbGwiCiAgICAgICMgTm8gc2NoZWR1bGU6IG1hbnVhbCwgZHJ5LXJ1bi1maXJzdCwgb3BlcmF0b3ItYXBwcm92ZWQgb25seSAoUGhhc2UgNSkuCiAgICAgIHRhc2tzOgogICAgICAgIC0gdGFza19rZXk6IGJhY2tmaWxsX3JlcGxheQogICAgICAgICAgbm90ZWJvb2tfdGFzazoKICAgICAgICAgICAgbm90ZWJvb2tfcGF0aDogL29wcy9iYWNrZmlsbF9yZXBsYXkKICAgICAgICAgICAgYmFzZV9wYXJhbWV0ZXJzOgogICAgICAgICAgICAgIGVudjogZGV2CiAgICBhc3hfaW50ZWdyYXRpb25fdGVzdDoKICAgICAgbmFtZTogIltkZXZdIGFzeF9pbnRlZ3JhdGlvbl90ZXN0IgogICAgICB0YXNrczoKICAgICAgICAtIHRhc2tfa2V5OiBzaWx2ZXJfdG9fZ29sZAogICAgICAgICAgbm90ZWJvb2tfdGFzazoKICAgICAgICAgICAgbm90ZWJvb2tfcGF0aDogL3Rlc3RzL2ludGVncmF0aW9uL3Rlc3Rfc2lsdmVyX3RvX2dvbGRfb25fZGF0YWJyaWNrcwogICAgICAgICAgICBiYXNlX3BhcmFtZXRlcnM6CiAgICAgICAgICAgICAgZW52OiBkZXYK
+# Minimal valid dev job scaffold — Phase 1.
+# Do NOT schedule unfinished tasks. Streaming jobs must start independently;
+# no sequential dependency among never-ending streams. Job wiring, triggers
+# and compute are finalised in Phase 7. These are resource keys, not deployed
+# job IDs.
+resources:
+  jobs:
+    asx_bronze_stream:
+      name: "[dev] asx_bronze_stream"
+      tasks:
+        - task_key: bronze_kafka_stream
+          notebook_task:
+            notebook_path: /notebooks/bronze_kafka_stream
+            base_parameters:
+              env: dev
+    asx_silver_stream:
+      name: "[dev] asx_silver_stream"
+      tasks:
+        - task_key: silver_events
+          notebook_task:
+            notebook_path: /notebooks/silver_events
+            base_parameters:
+              env: dev
+    asx_gold_batch:
+      name: "[dev] asx_gold_batch"
+      tasks:
+        - task_key: gold_star_schema
+          notebook_task:
+            notebook_path: /notebooks/gold_star_schema
+            base_parameters:
+              env: dev
+    asx_monitoring:
+      name: "[dev] asx_monitoring"
+      tasks:
+        - task_key: freshness_checks
+          notebook_task:
+            notebook_path: /ops/freshness_checks
+            base_parameters:
+              env: dev
+    asx_eod_reconciliation:
+      name: "[dev] asx_eod_reconciliation"
+      tasks:
+        - task_key: recon_eod
+          notebook_task:
+            notebook_path: /ops/recon_eod
+            base_parameters:
+              env: dev
+    asx_historical_backfill:
+      name: "[dev] asx_historical_backfill"
+      # No schedule: manual, dry-run-first, operator-approved only (Phase 5).
+      tasks:
+        - task_key: backfill_replay
+          notebook_task:
+            notebook_path: /ops/backfill_replay
+            base_parameters:
+              env: dev
+    asx_integration_test:
+      name: "[dev] asx_integration_test"
+      tasks:
+        - task_key: silver_to_gold
+          notebook_task:
+            notebook_path: /tests/integration/test_silver_to_gold_on_databricks
+            base_parameters:
+              env: dev
