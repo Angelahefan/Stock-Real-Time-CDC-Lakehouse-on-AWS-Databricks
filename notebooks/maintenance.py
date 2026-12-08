@@ -1,1 +1,14 @@
-IyBEYXRhYnJpY2tzIG5vdGVib29rIHNvdXJjZQojIFBoYXNlIDEgc3R1YjogRGVsdGEgbWFpbnRlbmFuY2UgKE9QVElNSVpFIC8gVkFDVVVNKS4KIyBJbXBsZW1lbnRlZCBpbiBQaGFzZSA2IChNb25pdG9yaW5nKS4KIyBUaGluIGVudHJ5cG9pbnQgb25seS4KCiMgQ09NTUFORCAtLS0tLS0tLS0tCgojIFdpZGdldHM6IGVudiAoZGV2KQpkYnV0aWxzLndpZGdldHMudGV4dCgiZW52IiwgImRldiIpCgojIENPTU1BTkQgLS0tLS0tLS0tLQoKIyBUT0RPIChQaGFzZSA2KTogYXBwcm92ZWQgT1BUSU1JWkUgLyBWQUNVVU0gb24gRGVsdGEgdGFibGVzIG9ubHkuCnJhaXNlIE5vdEltcGxlbWVudGVkRXJyb3IoIm1haW50ZW5hbmNlIGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDYiKQo=
+# Databricks notebook source
+# Phase 1 stub: Delta maintenance (OPTIMIZE / VACUUM).
+# Implemented in Phase 6 (Monitoring).
+# Thin entrypoint only.
+
+# COMMAND ----------
+
+# Widgets: env (dev)
+dbutils.widgets.text("env", "dev")
+
+# COMMAND ----------
+
+# TODO (Phase 6): approved OPTIMIZE / VACUUM on Delta tables only.
+raise NotImplementedError("maintenance is implemented in Phase 6")
