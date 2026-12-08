@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBEZWx0YSBoaXN0b3J5IC8gcmVzdG9yZSAodGltZSB0cmF2ZWwpLgoKSW1wbGVtZW50ZWQgaW4gUGhhc2UgNSAoRXJyb3IgSGFuZGxpbmcpLgoiIiIKCgpkZWYgbWFpbigpIC0+IE5vbmU6CiAgICAiIiJFbnRyeXBvaW50LiBSYWlzZXMgTm90SW1wbGVtZW50ZWRFcnJvciB1bnRpbCBQaGFzZSA1LiIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigicm9sbGJhY2tfcmVzdG9yZSBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSA1IChFcnJvciBIYW5kbGluZykiKQoKCmlmIF9fbmFtZV9fID09ICJfX21haW5fXyI6CiAgICBtYWluKCkK
+"""Phase 1 stub: Delta history / restore (time travel).
+
+Implemented in Phase 5 (Error Handling).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 5."""
+    raise NotImplementedError("rollback_restore is implemented in Phase 5 (Error Handling)")
+
+
+if __name__ == "__main__":
+    main()
