@@ -1,1 +1,20 @@
-IyBEYXRhYnJpY2tzIG5vdGVib29rIHNvdXJjZQojIFBoYXNlIDEgc3R1YjogU2lsdmVyIC0+IEdvbGQgTUE1L01BMjAuCiMgSW1wbGVtZW50ZWQgaW4gUGhhc2UgMyAoVHJhbnNmb3JtYXRpb24pLgojIE5PVEU6IE1BIGlzIGEgQ0RGIGluY3JlbWVudGFsIEJBVENIIChob3VybHkpIGluIFBoYXNlIDMsIE5PVCBhIGNvbnRpbnVvdXMKIyBzdHJlYW1pbmcgam9iLiBUaGlzIGZpbGUgaXMgbmFtZWQgZ29sZF9zdHJlYW1pbmdfYWdncmVnYXRlcy5weSBmb3IKIyBjb250aW51aXR5IHdpdGggdGhlIFNob3BTdHJlYW0gcmVmZXJlbmNlIG9ubHkg4oCUIGRvIG5vdCBydW4gaXQgYXMgYQojIGNvbnRpbnVvdXMgc3RyZWFtLgojIFRoaW4gZW50cnlwb2ludCBvbmx5IOKAlCBzaGFyZWQgbG9naWMgbGl2ZXMgaW4gc3JjL2FzeF9pbmRleC8uCgojIENPTU1BTkQgLS0tLS0tLS0tLQoKIyBXaWRnZXRzOiBlbnYgKGRldikKZGJ1dGlscy53aWRnZXRzLnRleHQoImVudiIsICJkZXYiKQoKIyBDT01NQU5EIC0tLS0tLS0tLS0KCiMgVE9ETyAoUGhhc2UgMyk6IHJvbGxpbmcgNSAvIDIwIG9ic2VydmVkIGJhcnMgb24gY2xvc2UgdmlhIG9uZSBzaGFyZWQKIyBpbmNyZW1lbnRhbCByZWNvbXB1dGF0aW9uIGZ1bmN0aW9uOyBNQTUgTlVMTCB1bnRpbCA1IGNsb3NlcywgTUEyMCBOVUxMCiMgdW50aWwgMjAgY2xvc2VzOyBubyBwYXJ0aWFsLXdpbmRvdyBhdmVyYWdlcy4KcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigiZ29sZF9zdHJlYW1pbmdfYWdncmVnYXRlcyBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSAzIikK
+# Databricks notebook source
+# Phase 1 stub: Silver -> Gold MA5/MA20.
+# Implemented in Phase 3 (Transformation).
+# NOTE: MA is a CDF incremental BATCH (hourly) in Phase 3, NOT a continuous
+# streaming job. This file is named gold_streaming_aggregates.py for
+# continuity with the ShopStream reference only — do not run it as a
+# continuous stream.
+# Thin entrypoint only — shared logic lives in src/asx_index/.
+
+# COMMAND ----------
+
+# Widgets: env (dev)
+dbutils.widgets.text("env", "dev")
+
+# COMMAND ----------
+
+# TODO (Phase 3): rolling 5 / 20 observed bars on close via one shared
+# incremental recomputation function; MA5 NULL until 5 closes, MA20 NULL
+# until 20 closes; no partial-window averages.
+raise NotImplementedError("gold_streaming_aggregates is implemented in Phase 3")
