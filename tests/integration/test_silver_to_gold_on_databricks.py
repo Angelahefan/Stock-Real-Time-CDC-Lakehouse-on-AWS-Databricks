@@ -1,1 +1,20 @@
-IiIiSW50ZWdyYXRpb24gdGVzdCBza2VsZXRvbiDigJQgU2lsdmVyIC0+IEdvbGQgb24gRGF0YWJyaWNrcy4KClNraXBwZWQgaW4gUGhhc2UgMTogZXhlY3V0aW9uIGlzIGRlZmVycmVkIHVudGlsIHRoZSBkZXYgYnVuZGxlIC8gam9iIGlzCmF2YWlsYWJsZSAoUGhhc2UgMyAvIFBoYXNlIDcpLiBJdCBtdXN0IHJ1biBhZ2FpbnN0IGlzb2xhdGVkIHRlc3QgZGF0YSBpbiBhCmRlZGljYXRlZCB0ZXN0IHNjaGVtYSwgd2l0aCBjbGVhbnVwLCBhbmQgbXVzdCBuZXZlciBwb2xsdXRlIGZvcm1hbCBkZXYgdGFibGVzLgoKUGxhbm5lZCBhc3NlcnRpb25zIChQaGFzZSAzKTogcm93IGNvdW50cywgdW5pcXVlIChzeW1ib2wsIGJhcl90cykga2V5cywKaW5jcmVtZW50YWwgaWRlbXBvdGVuY3ksIENERiBjdXJzb3IgYWR2YW5jZSwgTUEgd2FybS11cCB2YWx1ZXMuCiIiIgoKaW1wb3J0IHB5dGVzdAoKcHl0ZXN0bWFyayA9IHB5dGVzdC5tYXJrLnNraXAoCiAgICByZWFzb249IkRlZmVycmVkIHRvIFBoYXNlIDMvNzogcmVxdWlyZXMgYSBEYXRhYnJpY2tzIGRldiB3b3Jrc3BhY2UgYW5kICIKICAgICJpc29sYXRlZCB0ZXN0IGRhdGEiCikKCgpkZWYgdGVzdF9zaWx2ZXJfdG9fZ29sZF9vbl9kYXRhYnJpY2tzKCkgLT4gTm9uZToKICAgIHJhaXNlIEFzc2VydGlvbkVycm9yKCJ1bnJlYWNoYWJsZSDigJQgc2tpcHBlZCBza2VsZXRvbiIpCg==
+"""Integration test skeleton — Silver -> Gold on Databricks.
+
+Skipped in Phase 1: execution is deferred until the dev bundle / job is
+available (Phase 3 / Phase 7). It must run against isolated test data in a
+dedicated test schema, with cleanup, and must never pollute formal dev tables.
+
+Planned assertions (Phase 3): row counts, unique (symbol, bar_ts) keys,
+incremental idempotency, CDF cursor advance, MA warm-up values.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.skip(
+    reason="Deferred to Phase 3/7: requires a Databricks dev workspace and "
+    "isolated test data"
+)
+
+
+def test_silver_to_gold_on_databricks() -> None:
+    raise AssertionError("unreachable — skipped skeleton")
