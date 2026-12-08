@@ -13,10 +13,36 @@ Bronze / Silver / Gold). Development environment only — no production target.
 - **Step 1 — done:** catalog `asx_dev` with schemas `bronze`, `silver`, `gold`,
   `ops` created on S3 (`s3://databricks-stock-stream/asx_dev/`, region
   `ap-southeast-2`).
-- **Step 2 / Phase 2 — not started:** ingestion (`src/ingestion/intraday_index_ingest.py`)
-  is a stub to be regenerated in Phase 2. Do not run it yet.
-- **Phase 1 — in progress:** project skeleton only (folders, config, schema,
-  interface stubs, tests). No business logic is implemented yet.
+- **Phase 1 — done:** project skeleton (folders, config, schema, interface
+  stubs, tests). Local checks pass: `pytest` 48 passed / 3 skipped, `ruff`
+  clean. `databricks bundle validate -t dev` is still blocked (no
+  Databricks CLI / workspace access here).
+- **Phase 2 — implemented locally, not yet pushed:** ingestion
+  (`src/ingestion/intraday_index_ingest.py`) fetches real `^AXJO` 5-minute
+  bars via `yfinance` and publishes deterministic JSON to Kafka topic
+  `asx_index_5m` (key `symbol|bar_ts`, UTC ISO bar start). Live dry-run
+  verified against Yahoo (53 bars on 2026-12-08). Live Kafka round-trip is
+  **blocked**: no broker is reachable at `localhost:9092` on the dev VM
+  (see `tests/integration/test_ingestion_kafka.py`, opt-in with
+  `ASX_KAFKA_INTEGRATION=1`).
+
+## Ingestion (Phase 2)
+
+```powershell
+# Print what would be published; sends nothing to Kafka
+python src/ingestion/intraday_index_ingest.py --dry-run --once
+
+# One live cycle (Sydney session 10:00-16:00 weekdays, plus post-close grace)
+python src/ingestion/intraday_index_ingest.py --once
+
+# Bounded source republish for an explicit UTC range (NOT the Phase 5
+# approved historical backfill)
+python src/ingestion/intraday_index_ingest.py --dry-run `
+  --replay-start 2026-12-07T23:00:00Z --replay-end 2026-12-07T23:30:00Z
+```
+
+Kafka bootstrap comes from `KAFKA_BOOTSTRAP_SERVERS` (local-dev default
+`localhost:9092`). No credentials are stored in this repository.
 
 ## Quickstart (Windows PowerShell)
 
