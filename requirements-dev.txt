@@ -1,1 +1,4 @@
-cHl0ZXN0CnJ1ZmYKcHlzcGFyawpkZWx0YS1zcGFyawo=
+pytest
+ruff
+pyspark
+delta-spark
