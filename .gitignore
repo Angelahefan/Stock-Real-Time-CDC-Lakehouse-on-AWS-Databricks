@@ -1,1 +1,12 @@
-LnZlbnYvCi5lbnYKX19weWNhY2hlX18vCioucHljCi5weXRlc3RfY2FjaGUvCi5ydWZmX2NhY2hlLwoqLmVnZy1pbmZvLwouRFNfU3RvcmUKIyBTZWNyZXRzIOKAlCBuZXZlciBjb21taXQgY3JlZGVudGlhbHMsIHRva2Vucywgb3IgcHJpdmF0ZSBrZXlzLgoqLnBlbQoqLmtleQpjcmVkZW50aWFscyouanNvbgo=
+.venv/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.DS_Store
+# Secrets — never commit credentials, tokens, or private keys.
+*.pem
+*.key
+credentials*.json
