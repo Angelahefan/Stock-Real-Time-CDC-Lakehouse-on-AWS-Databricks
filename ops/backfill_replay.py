@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBDb250cm9sbGVkIGJhY2tmaWxsIC8gcmVwbGF5IG9mIGEgc2VsZWN0ZWQgQnJvbnplIGludGVydmFsLgoKSW1wbGVtZW50ZWQgaW4gUGhhc2UgNSAoRXJyb3IgSGFuZGxpbmcpLgoiIiIKCgpkZWYgbWFpbigpIC0+IE5vbmU6CiAgICAiIiJFbnRyeXBvaW50LiBSYWlzZXMgTm90SW1wbGVtZW50ZWRFcnJvciB1bnRpbCBQaGFzZSA1LiIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigiYmFja2ZpbGxfcmVwbGF5IGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDUgKEVycm9yIEhhbmRsaW5nKSIpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIG1haW4oKQo=
+"""Phase 1 stub: Controlled backfill / replay of a selected Bronze interval.
+
+Implemented in Phase 5 (Error Handling).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 5."""
+    raise NotImplementedError("backfill_replay is implemented in Phase 5 (Error Handling)")
+
+
+if __name__ == "__main__":
+    main()
