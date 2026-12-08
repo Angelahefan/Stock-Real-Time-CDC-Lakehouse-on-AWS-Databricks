@@ -25,6 +25,7 @@ For the single-symbol MVP, create/configure Kafka topic `asx_index_5m` with **ex
 ## 3. Source and scheduling
 
 - Nominal Sydney trading session: weekdays 10:00–16:00 with 5-minute starts through 15:55; use `Australia/Sydney`, not fixed UTC offset.
+- Post-close grace (decided by Angela 2026-12-08, kept): the producer keeps polling until 16:15 Sydney so the final 15:55 bar is collected the same day instead of waiting until next morning. The trading session itself is still 10:00–16:00; only the fetch window extends to 16:15. Implemented as `FETCH_GRACE_AFTER_CLOSE_MINUTES = 15` in `src/ingestion/intraday_index_ingest.py`.
 - Holidays/shortened sessions require a verified calendar; do not assume every weekday has 72 published bars.
 - Never publish the still-forming bar. Define and test source-publication safety lag.
 - Handle empty results, source limits, flat/MultiIndex Yahoo frames, timezone-aware bar starts, missing volume and provider delays.
