@@ -256,9 +256,11 @@ def test_in_session_weekday(config) -> None:
     # Monday 2026-12-07 10:30 Sydney == 2026-12-06 23:30 UTC.
     assert in_session(datetime(2026, 12, 6, 23, 30, tzinfo=UTC), config) is True
     assert in_session(datetime(2026, 12, 6, 22, 59, tzinfo=UTC), config) is False
-    # 16:05 Sydney is inside the post-close grace; 16:16 is not.
+    # 16:05 and 16:29 Sydney are inside the 30-min post-close grace;
+    # 16:31 is not.
     assert in_session(datetime(2026, 12, 7, 5, 5, tzinfo=UTC), config) is True
-    assert in_session(datetime(2026, 12, 7, 5, 16, tzinfo=UTC), config) is False
+    assert in_session(datetime(2026, 12, 7, 5, 29, tzinfo=UTC), config) is True
+    assert in_session(datetime(2026, 12, 7, 5, 31, tzinfo=UTC), config) is False
 
 
 def test_in_session_weekend_is_false(config) -> None:
