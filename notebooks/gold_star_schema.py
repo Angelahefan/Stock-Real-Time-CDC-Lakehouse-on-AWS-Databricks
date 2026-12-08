@@ -1,1 +1,15 @@
-IyBEYXRhYnJpY2tzIG5vdGVib29rIHNvdXJjZQojIFBoYXNlIDEgc3R1YjogU2lsdmVyIENERiAtPiBHb2xkIGZhY3QgLyBkYWlseSAvIGRpbWVuc2lvbnMuCiMgSW1wbGVtZW50ZWQgaW4gUGhhc2UgMyAoVHJhbnNmb3JtYXRpb24pLgojIFRoaW4gZW50cnlwb2ludCBvbmx5IOKAlCBzaGFyZWQgbG9naWMgbGl2ZXMgaW4gc3JjL2FzeF9pbmRleC8uCgojIENPTU1BTkQgLS0tLS0tLS0tLQoKIyBXaWRnZXRzOiBlbnYgKGRldikKZGJ1dGlscy53aWRnZXRzLnRleHQoImVudiIsICJkZXYiKQoKIyBDT01NQU5EIC0tLS0tLS0tLS0KCiMgVE9ETyAoUGhhc2UgMyk6IGluY3JlbWVudGFsIGJhdGNoIHZpYSBTaWx2ZXIgQ0RGICsgb3BzLndhdGVybWFya3MsCiMgaWRlbXBvdGVudCBNRVJHRSBpbnRvIGZhY3RfYXN4X2luZGV4XzVtIGFuZCBhZ2dfZGFpbHlfYXN4X2luZGV4LgpyYWlzZSBOb3RJbXBsZW1lbnRlZEVycm9yKCJnb2xkX3N0YXJfc2NoZW1hIGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDMiKQo=
+# Databricks notebook source
+# Phase 1 stub: Silver CDF -> Gold fact / daily / dimensions.
+# Implemented in Phase 3 (Transformation).
+# Thin entrypoint only — shared logic lives in src/asx_index/.
+
+# COMMAND ----------
+
+# Widgets: env (dev)
+dbutils.widgets.text("env", "dev")
+
+# COMMAND ----------
+
+# TODO (Phase 3): incremental batch via Silver CDF + ops.watermarks,
+# idempotent MERGE into fact_asx_index_5m and agg_daily_asx_index.
+raise NotImplementedError("gold_star_schema is implemented in Phase 3")
