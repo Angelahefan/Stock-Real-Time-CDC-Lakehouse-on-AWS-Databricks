@@ -522,8 +522,21 @@ def verify_topic_partitions(
             [NewTopic(topic, num_partitions=1, replication_factor=1)]
         )
         future = created[topic]
-        future.result(timeout=timeout)
-        return 1
+        try:
+            future.result(timeout=timeout)
+        except Exception as exc:
+            # The topic was created concurrently (e.g. by the caller just
+            # before this check, while metadata had not propagated yet).
+            # That is not a failure: fall through and read the real count.
+            if "TOPIC_ALREADY_EXISTS" not in str(exc):
+                raise
+        metadata = admin.list_topics(topic=topic, timeout=timeout)
+        existing = metadata.topics.get(topic)
+        if existing is None or existing.error is not None:
+            raise TopicPartitionError(
+                f"Could not confirm Kafka topic {topic!r} exists after "
+                "creation attempt; broker metadata still reports an error."
+            )
     count = len(existing.partitions)
     if count != 1:
         raise TopicPartitionError(
