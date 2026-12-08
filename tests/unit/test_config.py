@@ -1,1 +1,92 @@
-IiIiUmVhbCB0ZXN0cyBmb3IgY29uZmlnL2FzeF9pbmRleC5qc29uIGxvYWRlci92YWxpZGF0b3IgKFBoYXNlIDEgwqczLjEpLiIiIgoKZnJvbSBfX2Z1dHVyZV9fIGltcG9ydCBhbm5vdGF0aW9ucwoKaW1wb3J0IGpzb24KZnJvbSBwYXRobGliIGltcG9ydCBQYXRoCgppbXBvcnQgcHl0ZXN0Cgpmcm9tIGFzeF9pbmRleC5jb25maWcgaW1wb3J0IENvbmZpZ0Vycm9yLCBsb2FkX2NvbmZpZywgdmFsaWRhdGVfY29uZmlnCgpDT05GSUdfUEFUSCA9IFBhdGgoX19maWxlX18pLnJlc29sdmUoKS5wYXJlbnRzWzJdIC8gImNvbmZpZyIgLyAiYXN4X2luZGV4Lmpzb24iCgoKZGVmIF92YWxpZCgpIC0+IGRpY3Q6CiAgICByZXR1cm4ganNvbi5sb2FkcyhDT05GSUdfUEFUSC5yZWFkX3RleHQoZW5jb2Rpbmc9InV0Zi04IikpCgoKZGVmIHRlc3RfdmFsaWRfY29uZmlnX2xvYWRzKCkgLT4gTm9uZToKICAgIGNmZyA9IGxvYWRfY29uZmlnKENPTkZJR19QQVRIKQogICAgYXNzZXJ0IGNmZ1sic3ltYm9sIl0gPT0gIl5BWEpPIgogICAgYXNzZXJ0IGNmZ1siaW50ZXJ2YWwiXSA9PSAiNW0iCiAgICBhc3NlcnQgY2ZnWyJ0aW1lem9uZSJdID09ICJBdXN0cmFsaWEvU3lkbmV5IgogICAgYXNzZXJ0IGNmZ1sic3RyZWFtaW5nX2xhdGVuZXNzX21pbnV0ZXMiXSA9PSAzMAogICAgYXNzZXJ0IGNmZ1siYXV0b21hdGljX2xhdGVfcHJvY2Vzc2luZ19ob3VycyJdID09IDI0CiAgICBhc3NlcnQgY2ZnWyJoaXN0b3JpY2FsX2JhY2tmaWxsX2VuYWJsZWQiXSBpcyBUcnVlCiAgICBhc3NlcnQgY2ZnWyJ2b2x1bWVfbnVsbF9wb2xpY3kiXSA9PSAicHJlc2VydmVfbnVsbCIKICAgIGFzc2VydCBjZmdbImRlZHVwX2tleXMiXSA9PSBbInN5bWJvbCIsICJiYXJfdHMiXQoKCmRlZiB0ZXN0X21pc3Npbmdfa2V5KCkgLT4gTm9uZToKICAgIGNmZyA9IF92YWxpZCgpCiAgICBkZWwgY2ZnWyJrYWZrYV90b3BpYyJdCiAgICB3aXRoIHB5dGVzdC5yYWlzZXMoQ29uZmlnRXJyb3IsIG1hdGNoPSJNaXNzaW5nIHJlcXVpcmVkIGNvbmZpZyBrZXkiKToKICAgICAgICB2YWxpZGF0ZV9jb25maWcoY2ZnKQoKCmRlZiB0ZXN0X25lZ2F0aXZlX3RocmVzaG9sZCgpIC0+IE5vbmU6CiAgICBjZmcgPSBfdmFsaWQoKQogICAgY2ZnWyJzdHJlYW1pbmdfbGF0ZW5lc3NfbWludXRlcyJdID0gLTEKICAgIHdpdGggcHl0ZXN0LnJhaXNlcyhDb25maWdFcnJvciwgbWF0Y2g9InBvc2l0aXZlIGludGVnZXIiKToKICAgICAgICB2YWxpZGF0ZV9jb25maWcoY2ZnKQoKCmRlZiB0ZXN0X3plcm9fdGhyZXNob2xkKCkgLT4gTm9uZToKICAgIGNmZyA9IF92YWxpZCgpCiAgICBjZmdbImF1dG9tYXRpY19sYXRlX3Byb2Nlc3NpbmdfaG91cnMiXSA9IDAKICAgIHdpdGggcHl0ZXN0LnJhaXNlcyhDb25maWdFcnJvciwgbWF0Y2g9InBvc2l0aXZlIGludGVnZXIiKToKICAgICAgICB2YWxpZGF0ZV9jb25maWcoY2ZnKQoKCmRlZiB0ZXN0X2Jvb2xlYW5fYXNfaW50X3RocmVzaG9sZCgpIC0+IE5vbmU6CiAgICBjZmcgPSBfdmFsaWQoKQogICAgY2ZnWyJzdHJlYW1pbmdfbGF0ZW5lc3NfbWludXRlcyJdID0gVHJ1ZQogICAgd2l0aCBweXRlc3QucmFpc2VzKENvbmZpZ0Vycm9yLCBtYXRjaD0ibXVzdCBiZSBhbiBpbnRlZ2VyIik6CiAgICAgICAgdmFsaWRhdGVfY29uZmlnKGNmZykKCgpkZWYgdGVzdF9hdXRvbWF0aWNfd2luZG93X25vdF9ncmVhdGVyX3RoYW5fY2xhc3NpZmljYXRpb24oKSAtPiBOb25lOgogICAgY2ZnID0gX3ZhbGlkKCkKICAgICMgMWggPSA2MCBtaW4gaXMgTk9UIHN0cmljdGx5IGdyZWF0ZXIgdGhhbiBhIDYwLW1pbnV0ZSBjbGFzc2lmaWNhdGlvbiB3aW5kb3cuCiAgICBjZmdbImF1dG9tYXRpY19sYXRlX3Byb2Nlc3NpbmdfaG91cnMiXSA9IDEKICAgIGNmZ1sic3RyZWFtaW5nX2xhdGVuZXNzX21pbnV0ZXMiXSA9IDYwCiAgICB3aXRoIHB5dGVzdC5yYWlzZXMoQ29uZmlnRXJyb3IsIG1hdGNoPSJzdHJpY3RseSBncmVhdGVyIik6CiAgICAgICAgdmFsaWRhdGVfY29uZmlnKGNmZykKCgpkZWYgdGVzdF9tYWxmb3JtZWRfdGltZXpvbmUoKSAtPiBOb25lOgogICAgY2ZnID0gX3ZhbGlkKCkKICAgIGNmZ1sidGltZXpvbmUiXSA9ICJOb3QvQVpvbmUiCiAgICB3aXRoIHB5dGVzdC5yYWlzZXMoQ29uZmlnRXJyb3IsIG1hdGNoPSJJbnZhbGlkIHRpbWV6b25lIik6CiAgICAgICAgdmFsaWRhdGVfY29uZmlnKGNmZykKCgpkZWYgdGVzdF9ub25fYm9vbGVhbl9iYWNrZmlsbF9mbGFnKCkgLT4gTm9uZToKICAgIGNmZyA9IF92YWxpZCgpCiAgICBjZmdbImhpc3RvcmljYWxfYmFja2ZpbGxfZW5hYmxlZCJdID0gInllcyIKICAgIHdpdGggcHl0ZXN0LnJhaXNlcyhDb25maWdFcnJvciwgbWF0Y2g9Im11c3QgYmUgYSBib29sZWFuIik6CiAgICAgICAgdmFsaWRhdGVfY29uZmlnKGNmZykKCgpkZWYgdGVzdF9pbnZhbGlkX2ludGVydmFsKCkgLT4gTm9uZToKICAgIGNmZyA9IF92YWxpZCgpCiAgICBjZmdbImludGVydmFsIl0gPSAiMWgiCiAgICB3aXRoIHB5dGVzdC5yYWlzZXMoQ29uZmlnRXJyb3IsIG1hdGNoPSJVbnN1cHBvcnRlZCBpbnRlcnZhbCIpOgogICAgICAgIHZhbGlkYXRlX2NvbmZpZyhjZmcpCgoKZGVmIHRlc3RfY29uZmlnX2hhc19ub19ib290c3RyYXBfc2VjcmV0KCkgLT4gTm9uZToKICAgIHJhdyA9IENPTkZJR19QQVRILnJlYWRfdGV4dChlbmNvZGluZz0idXRmLTgiKQogICAgYXNzZXJ0ICJib290c3RyYXAiIG5vdCBpbiByYXcubG93ZXIoKQogICAgYXNzZXJ0ICJsb2NhbGhvc3QiIG5vdCBpbiByYXcK
+"""Real tests for config/asx_index.json loader/validator (Phase 1 §3.1)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from asx_index.config import ConfigError, load_config, validate_config
+
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "asx_index.json"
+
+
+def _valid() -> dict:
+    return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+
+
+def test_valid_config_loads() -> None:
+    cfg = load_config(CONFIG_PATH)
+    assert cfg["symbol"] == "^AXJO"
+    assert cfg["interval"] == "5m"
+    assert cfg["timezone"] == "Australia/Sydney"
+    assert cfg["streaming_lateness_minutes"] == 30
+    assert cfg["automatic_late_processing_hours"] == 24
+    assert cfg["historical_backfill_enabled"] is True
+    assert cfg["volume_null_policy"] == "preserve_null"
+    assert cfg["dedup_keys"] == ["symbol", "bar_ts"]
+
+
+def test_missing_key() -> None:
+    cfg = _valid()
+    del cfg["kafka_topic"]
+    with pytest.raises(ConfigError, match="Missing required config key"):
+        validate_config(cfg)
+
+
+def test_negative_threshold() -> None:
+    cfg = _valid()
+    cfg["streaming_lateness_minutes"] = -1
+    with pytest.raises(ConfigError, match="positive integer"):
+        validate_config(cfg)
+
+
+def test_zero_threshold() -> None:
+    cfg = _valid()
+    cfg["automatic_late_processing_hours"] = 0
+    with pytest.raises(ConfigError, match="positive integer"):
+        validate_config(cfg)
+
+
+def test_boolean_as_int_threshold() -> None:
+    cfg = _valid()
+    cfg["streaming_lateness_minutes"] = True
+    with pytest.raises(ConfigError, match="must be an integer"):
+        validate_config(cfg)
+
+
+def test_automatic_window_not_greater_than_classification() -> None:
+    cfg = _valid()
+    # 1h = 60 min is NOT strictly greater than a 60-minute classification window.
+    cfg["automatic_late_processing_hours"] = 1
+    cfg["streaming_lateness_minutes"] = 60
+    with pytest.raises(ConfigError, match="strictly greater"):
+        validate_config(cfg)
+
+
+def test_malformed_timezone() -> None:
+    cfg = _valid()
+    cfg["timezone"] = "Not/AZone"
+    with pytest.raises(ConfigError, match="Invalid timezone"):
+        validate_config(cfg)
+
+
+def test_non_boolean_backfill_flag() -> None:
+    cfg = _valid()
+    cfg["historical_backfill_enabled"] = "yes"
+    with pytest.raises(ConfigError, match="must be a boolean"):
+        validate_config(cfg)
+
+
+def test_invalid_interval() -> None:
+    cfg = _valid()
+    cfg["interval"] = "1h"
+    with pytest.raises(ConfigError, match="Unsupported interval"):
+        validate_config(cfg)
+
+
+def test_config_has_no_bootstrap_secret() -> None:
+    raw = CONFIG_PATH.read_text(encoding="utf-8")
+    assert "bootstrap" not in raw.lower()
+    assert "localhost" not in raw
