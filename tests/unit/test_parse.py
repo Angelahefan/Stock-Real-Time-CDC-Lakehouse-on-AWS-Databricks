@@ -1,1 +1,76 @@
-IiIiUmVhbCBzY2hlbWEgdGVzdHMgZm9yIHNyYy9hc3hfaW5kZXgvc2NoZW1hLnB5IChQaGFzZSAxIMKnRjQpLgoKRmllbGQgbmFtZXMgLyBvcmRlciAvIHR5cGVzIC8gbnVsbGFiaWxpdHkgYXJlIHRlc3RlZCBvbiB0aGUgU3RydWN0VHlwZQppdHNlbGYgKG5vIEpWTSBuZWVkZWQpLiBUaGUgcmVwcmVzZW50YXRpdmUgRGF0YUZyYW1lIHRlc3QgdXNlcyB0aGUgU3BhcmsKZml4dHVyZSBhbmQgaXMgc2tpcHBlZCBpZiBubyBKVk0gaXMgYXZhaWxhYmxlIGluIHRoaXMgZW52aXJvbm1lbnQuCiIiIgoKZnJvbSBfX2Z1dHVyZV9fIGltcG9ydCBhbm5vdGF0aW9ucwoKZnJvbSBkYXRldGltZSBpbXBvcnQgVVRDLCBkYXRldGltZQoKZnJvbSBweXNwYXJrLnNxbC50eXBlcyBpbXBvcnQgRG91YmxlVHlwZSwgTG9uZ1R5cGUsIFN0cmluZ1R5cGUsIFRpbWVzdGFtcFR5cGUKCmZyb20gYXN4X2luZGV4LnNjaGVtYSBpbXBvcnQgT0hMQ1ZfU0NIRU1BLCBnZXRfc2NoZW1hCgoKZGVmIHRlc3Rfc2NoZW1hX2ZpZWxkX25hbWVzX2FuZF9vcmRlcigpIC0+IE5vbmU6CiAgICBhc3NlcnQgW2YubmFtZSBmb3IgZiBpbiBPSExDVl9TQ0hFTUEuZmllbGRzXSA9PSBbCiAgICAgICAgInN5bWJvbCIsCiAgICAgICAgImJhcl90cyIsCiAgICAgICAgIm9wZW4iLAogICAgICAgICJoaWdoIiwKICAgICAgICAibG93IiwKICAgICAgICAiY2xvc2UiLAogICAgICAgICJ2b2x1bWUiLAogICAgXQoKCmRlZiB0ZXN0X3NjaGVtYV9maWVsZF90eXBlcygpIC0+IE5vbmU6CiAgICB0eXBlcyA9IHtmLm5hbWU6IGYuZGF0YVR5cGUgZm9yIGYgaW4gT0hMQ1ZfU0NIRU1BLmZpZWxkc30KICAgIGFzc2VydCBpc2luc3RhbmNlKHR5cGVzWyJzeW1ib2wiXSwgU3RyaW5nVHlwZSkKICAgIGFzc2VydCBpc2luc3RhbmNlKHR5cGVzWyJiYXJfdHMiXSwgVGltZXN0YW1wVHlwZSkKICAgIGZvciBuYW1lIGluICgib3BlbiIsICJoaWdoIiwgImxvdyIsICJjbG9zZSIpOgogICAgICAgIGFzc2VydCBpc2luc3RhbmNlKHR5cGVzW25hbWVdLCBEb3VibGVUeXBlKSwgbmFtZQogICAgYXNzZXJ0IGlzaW5zdGFuY2UodHlwZXNbInZvbHVtZSJdLCBMb25nVHlwZSkKCgpkZWYgdGVzdF9zY2hlbWFfbnVsbGFiaWxpdHkoKSAtPiBOb25lOgogICAgbnVsbGFibGUgPSB7Zi5uYW1lOiBmLm51bGxhYmxlIGZvciBmIGluIE9ITENWX1NDSEVNQS5maWVsZHN9CiAgICBhc3NlcnQgbnVsbGFibGVbInZvbHVtZSJdIGlzIFRydWUgICMgbWlzc2luZyB2b2x1bWUgc3RheXMgTlVMTAogICAgZm9yIG5hbWUgaW4gKCJzeW1ib2wiLCAiYmFyX3RzIiwgIm9wZW4iLCAiaGlnaCIsICJsb3ciLCAiY2xvc2UiKToKICAgICAgICBhc3NlcnQgbnVsbGFibGVbbmFtZV0gaXMgRmFsc2UsIG5hbWUKCgpkZWYgdGVzdF9nZXRfc2NoZW1hX3JldHVybnNfc2FtZV9zY2hlbWEoKSAtPiBOb25lOgogICAgYXNzZXJ0IGdldF9zY2hlbWEoKSA9PSBPSExDVl9TQ0hFTUEKCgpkZWYgdGVzdF9yZXByZXNlbnRhdGl2ZV9kYXRhZnJhbWUoc3BhcmspIC0+IE5vbmU6CiAgICByb3dzID0gWwogICAgICAgICgKICAgICAgICAgICAgIl5BWEpPIiwKICAgICAgICAgICAgZGF0ZXRpbWUoMjAyNiwgMTIsIDcsIDAsIDAsIHR6aW5mbz1VVEMpLAogICAgICAgICAgICA4NTAwLjAsCiAgICAgICAgICAgIDg1MTAuMCwKICAgICAgICAgICAgODQ5NS4wLAogICAgICAgICAgICA4NTA1LjAsCiAgICAgICAgICAgIDEyMzQ1NiwKICAgICAgICApLAogICAgICAgICgKICAgICAgICAgICAgIl5BWEpPIiwKICAgICAgICAgICAgZGF0ZXRpbWUoMjAyNiwgMTIsIDcsIDAsIDUsIHR6aW5mbz1VVEMpLAogICAgICAgICAgICA4NTA1LjAsCiAgICAgICAgICAgIDg1MjAuMCwKICAgICAgICAgICAgODUwMC4wLAogICAgICAgICAgICA4NTE1LjAsCiAgICAgICAgICAgIE5vbmUsICAjIG1pc3Npbmcgdm9sdW1lIHN0YXlzIE5VTEwKICAgICAgICApLAogICAgXQogICAgZGYgPSBzcGFyay5jcmVhdGVEYXRhRnJhbWUocm93cywgc2NoZW1hPU9ITENWX1NDSEVNQSkKICAgIGFzc2VydCBkZi5jb3VudCgpID09IDIKICAgIGFzc2VydCBkZi5zY2hlbWEgPT0gT0hMQ1ZfU0NIRU1BCiAgICBjb2xsZWN0ZWQgPSBkZi5vcmRlckJ5KCJiYXJfdHMiKS5jb2xsZWN0KCkKICAgIGFzc2VydCBjb2xsZWN0ZWRbMF1bInZvbHVtZSJdID09IDEyMzQ1NgogICAgYXNzZXJ0IGNvbGxlY3RlZFsxXVsidm9sdW1lIl0gaXMgTm9uZQogICAgYXNzZXJ0IGNvbGxlY3RlZFsxXVsiY2xvc2UiXSA9PSA4NTE1LjAK
+"""Real schema tests for src/asx_index/schema.py (Phase 1 §F4).
+
+Field names / order / types / nullability are tested on the StructType
+itself (no JVM needed). The representative DataFrame test uses the Spark
+fixture and is skipped if no JVM is available in this environment.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from pyspark.sql.types import DoubleType, LongType, StringType, TimestampType
+
+from asx_index.schema import OHLCV_SCHEMA, get_schema
+
+
+def test_schema_field_names_and_order() -> None:
+    assert [f.name for f in OHLCV_SCHEMA.fields] == [
+        "symbol",
+        "bar_ts",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    ]
+
+
+def test_schema_field_types() -> None:
+    types = {f.name: f.dataType for f in OHLCV_SCHEMA.fields}
+    assert isinstance(types["symbol"], StringType)
+    assert isinstance(types["bar_ts"], TimestampType)
+    for name in ("open", "high", "low", "close"):
+        assert isinstance(types[name], DoubleType), name
+    assert isinstance(types["volume"], LongType)
+
+
+def test_schema_nullability() -> None:
+    nullable = {f.name: f.nullable for f in OHLCV_SCHEMA.fields}
+    assert nullable["volume"] is True  # missing volume stays NULL
+    for name in ("symbol", "bar_ts", "open", "high", "low", "close"):
+        assert nullable[name] is False, name
+
+
+def test_get_schema_returns_same_schema() -> None:
+    assert get_schema() == OHLCV_SCHEMA
+
+
+def test_representative_dataframe(spark) -> None:
+    rows = [
+        (
+            "^AXJO",
+            datetime(2026, 12, 7, 0, 0, tzinfo=UTC),
+            8500.0,
+            8510.0,
+            8495.0,
+            8505.0,
+            123456,
+        ),
+        (
+            "^AXJO",
+            datetime(2026, 12, 7, 0, 5, tzinfo=UTC),
+            8505.0,
+            8520.0,
+            8500.0,
+            8515.0,
+            None,  # missing volume stays NULL
+        ),
+    ]
+    df = spark.createDataFrame(rows, schema=OHLCV_SCHEMA)
+    assert df.count() == 2
+    assert df.schema == OHLCV_SCHEMA
+    collected = df.orderBy("bar_ts").collect()
+    assert collected[0]["volume"] == 123456
+    assert collected[1]["volume"] is None
+    assert collected[1]["close"] == 8515.0
