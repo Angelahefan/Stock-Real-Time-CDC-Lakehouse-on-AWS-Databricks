@@ -1,1 +1,34 @@
-IiIiQ2Fub25pY2FsIE9ITENWIHNjaGVtYSBmb3IgdGhlIEFTWCAyMDAgNS1taW51dGUgaW5kZXggcGlwZWxpbmUuCgpQaGFzZSAxOiB0aGlzIG1vZHVsZSBpcyByZWFsIGFuZCB0ZXN0ZWQuIFBhcnNpbmcgY29udmVydHMgc291cmNlIHRpbWVzdGFtcHMKdG8gVVRDOyB0aGUgc2NoZW1hIGFsb25lIGRvZXMgbm90IG5vcm1hbGlzZSB0aW1lem9uZXMuCgpPbmUgcm93IHBlciAoc3ltYm9sLCBiYXJfdHMpLiBNaXNzaW5nIHNvdXJjZSB2b2x1bWUgc3RheXMgTlVMTCDigJQgbmV2ZXIgaW52ZW50CmEgemVyby4KIiIiCgpmcm9tIHB5c3Bhcmsuc3FsLnR5cGVzIGltcG9ydCAoCiAgICBEb3VibGVUeXBlLAogICAgTG9uZ1R5cGUsCiAgICBTdHJpbmdUeXBlLAogICAgU3RydWN0RmllbGQsCiAgICBTdHJ1Y3RUeXBlLAogICAgVGltZXN0YW1wVHlwZSwKKQoKT0hMQ1ZfU0NIRU1BID0gU3RydWN0VHlwZSgKICAgIFsKICAgICAgICBTdHJ1Y3RGaWVsZCgic3ltYm9sIiwgU3RyaW5nVHlwZSgpLCBudWxsYWJsZT1GYWxzZSksCiAgICAgICAgU3RydWN0RmllbGQoImJhcl90cyIsIFRpbWVzdGFtcFR5cGUoKSwgbnVsbGFibGU9RmFsc2UpLAogICAgICAgIFN0cnVjdEZpZWxkKCJvcGVuIiwgRG91YmxlVHlwZSgpLCBudWxsYWJsZT1GYWxzZSksCiAgICAgICAgU3RydWN0RmllbGQoImhpZ2giLCBEb3VibGVUeXBlKCksIG51bGxhYmxlPUZhbHNlKSwKICAgICAgICBTdHJ1Y3RGaWVsZCgibG93IiwgRG91YmxlVHlwZSgpLCBudWxsYWJsZT1GYWxzZSksCiAgICAgICAgU3RydWN0RmllbGQoImNsb3NlIiwgRG91YmxlVHlwZSgpLCBudWxsYWJsZT1GYWxzZSksCiAgICAgICAgU3RydWN0RmllbGQoInZvbHVtZSIsIExvbmdUeXBlKCksIG51bGxhYmxlPVRydWUpLAogICAgXQopCgoKZGVmIGdldF9zY2hlbWEoKSAtPiBTdHJ1Y3RUeXBlOgogICAgIiIiUmV0dXJuIHRoZSBjYW5vbmljYWwgT0hMQ1Ygc2NoZW1hLiIiIgogICAgcmV0dXJuIE9ITENWX1NDSEVNQQo=
+"""Canonical OHLCV schema for the ASX 200 5-minute index pipeline.
+
+Phase 1: this module is real and tested. Parsing converts source timestamps
+to UTC; the schema alone does not normalise timezones.
+
+One row per (symbol, bar_ts). Missing source volume stays NULL — never invent
+a zero.
+"""
+
+from pyspark.sql.types import (
+    DoubleType,
+    LongType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampType,
+)
+
+OHLCV_SCHEMA = StructType(
+    [
+        StructField("symbol", StringType(), nullable=False),
+        StructField("bar_ts", TimestampType(), nullable=False),
+        StructField("open", DoubleType(), nullable=False),
+        StructField("high", DoubleType(), nullable=False),
+        StructField("low", DoubleType(), nullable=False),
+        StructField("close", DoubleType(), nullable=False),
+        StructField("volume", LongType(), nullable=True),
+    ]
+)
+
+
+def get_schema() -> StructType:
+    """Return the canonical OHLCV schema."""
+    return OHLCV_SCHEMA
