@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBDb250cm9sbGVkIGNoZWNrcG9pbnQgcmVjb3ZlcnkuCgpJbXBsZW1lbnRlZCBpbiBQaGFzZSA1IChFcnJvciBIYW5kbGluZykuCiIiIgoKCmRlZiBtYWluKCkgLT4gTm9uZToKICAgICIiIkVudHJ5cG9pbnQuIFJhaXNlcyBOb3RJbXBsZW1lbnRlZEVycm9yIHVudGlsIFBoYXNlIDUuIiIiCiAgICByYWlzZSBOb3RJbXBsZW1lbnRlZEVycm9yKCJjaGVja3BvaW50X3JlY292ZXJ5IGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDUgKEVycm9yIEhhbmRsaW5nKSIpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIG1haW4oKQo=
+"""Phase 1 stub: Controlled checkpoint recovery.
+
+Implemented in Phase 5 (Error Handling).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 5."""
+    raise NotImplementedError("checkpoint_recovery is implemented in Phase 5 (Error Handling)")
+
+
+if __name__ == "__main__":
+    main()
