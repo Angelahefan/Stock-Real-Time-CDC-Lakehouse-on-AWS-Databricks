@@ -1,1 +1,15 @@
-IyBEYXRhYnJpY2tzIG5vdGVib29rIHNvdXJjZQojIFBoYXNlIDEgc3R1YjogQnJvbnplIC0+IFNpbHZlci4gSW1wbGVtZW50ZWQgaW4gUGhhc2UgMyAoVHJhbnNmb3JtYXRpb24pLgojIFRoaW4gZW50cnlwb2ludCBvbmx5IOKAlCBzaGFyZWQgbG9naWMgbGl2ZXMgaW4gc3JjL2FzeF9pbmRleC8uCgojIENPTU1BTkQgLS0tLS0tLS0tLQoKIyBXaWRnZXRzOiBlbnYgKGRldiksIG1vZGUgKGNvbnRpbnVvdXMgLyBhdmFpbGFibGVfbm93KQpkYnV0aWxzLndpZGdldHMudGV4dCgiZW52IiwgImRldiIpCmRidXRpbHMud2lkZ2V0cy50ZXh0KCJtb2RlIiwgImNvbnRpbnVvdXMiKQoKIyBDT01NQU5EIC0tLS0tLS0tLS0KCiMgVE9ETyAoUGhhc2UgMyk6IHJlYWQgQnJvbnplLCBwYXJzZSB3aXRoIHNyYy9hc3hfaW5kZXgvcGFyc2UucHksIGRlZHVwbGljYXRlIG9uCiMgKHN5bWJvbCwgYmFyX3RzKSwgaWRlbXBvdGVudCBNRVJHRSBpbnRvIGFzeF9kZXYuc2lsdmVyLmFzeF9pbmRleF81bS4KcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigic2lsdmVyX2V2ZW50cyBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSAzIikK
+# Databricks notebook source
+# Phase 1 stub: Bronze -> Silver. Implemented in Phase 3 (Transformation).
+# Thin entrypoint only — shared logic lives in src/asx_index/.
+
+# COMMAND ----------
+
+# Widgets: env (dev), mode (continuous / available_now)
+dbutils.widgets.text("env", "dev")
+dbutils.widgets.text("mode", "continuous")
+
+# COMMAND ----------
+
+# TODO (Phase 3): read Bronze, parse with src/asx_index/parse.py, deduplicate on
+# (symbol, bar_ts), idempotent MERGE into asx_dev.silver.asx_index_5m.
+raise NotImplementedError("silver_events is implemented in Phase 3")
