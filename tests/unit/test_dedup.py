@@ -1,1 +1,16 @@
-IiIiRGVkdXAgdGVzdCBzY2FmZm9sZCDigJQgZXhwbGljaXRseSBza2lwcGVkLCBub3QgYSBmYWtlIHBhc3NpbmcgaW1wbGVtZW50YXRpb24uCgpSZWFzb246IGNyb3NzLWJhdGNoIGRlZHVwbGljYXRpb24gKGRyb3BEdXBsaWNhdGVzICsgaWRlbXBvdGVudCBEZWx0YSBNRVJHRSBvbgpzeW1ib2wgKyBiYXJfdHMpIGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDMgKFRyYW5zZm9ybWF0aW9uKS4gVGhlc2UgdGVzdHMgd2lsbApjb3ZlciBzYW1lLWJhdGNoIGR1cGxpY2F0ZXMsIGNyb3NzLWJhdGNoIGR1cGxpY2F0ZXMsIHJlcGxheSBhbmQgbGF0ZSBiYXJzLgoiIiIKCmltcG9ydCBweXRlc3QKCnB5dGVzdG1hcmsgPSBweXRlc3QubWFyay5za2lwKAogICAgcmVhc29uPSJEZWR1cCBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSAzOyBubyBmYWtlIHBhc3NpbmcgdGVzdHMgaW4gUGhhc2UgMSIKKQoKCmRlZiB0ZXN0X2RlZHVwX3BsYWNlaG9sZGVyKCkgLT4gTm9uZToKICAgIHJhaXNlIEFzc2VydGlvbkVycm9yKCJ1bnJlYWNoYWJsZSDigJQgc2tpcHBlZCBzY2FmZm9sZCIpCg==
+"""Dedup test scaffold — explicitly skipped, not a fake passing implementation.
+
+Reason: cross-batch deduplication (dropDuplicates + idempotent Delta MERGE on
+symbol + bar_ts) is implemented in Phase 3 (Transformation). These tests will
+cover same-batch duplicates, cross-batch duplicates, replay and late bars.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.skip(
+    reason="Dedup is implemented in Phase 3; no fake passing tests in Phase 1"
+)
+
+
+def test_dedup_placeholder() -> None:
+    raise AssertionError("unreachable — skipped scaffold")
