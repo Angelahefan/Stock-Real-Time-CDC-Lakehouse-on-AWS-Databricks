@@ -1,15 +1,60 @@
 # Databricks notebook source
-# Phase 1 stub: Bronze -> Silver. Implemented in Phase 3 (Transformation).
+# Bronze -> Silver: Structured Streaming foreachBatch + idempotent MERGE.
 # Thin entrypoint only — shared logic lives in src/asx_index/.
+#
+# NOTE: Silver correctness comes from foreachBatch + deterministic dedup
+# + Delta MERGE on (symbol, bar_ts) — NOT from .withWatermark() and NOT
+# from .dropDuplicates() as the only cross-batch protection (phase-3
+# plan §5.2). Do not add a watermark here to "fix" dedup.
 
 # COMMAND ----------
 
-# Widgets: env (dev), mode (continuous / available_now)
+import sys
+from pathlib import Path
+
+spark = globals().get("spark")
+dbutils = globals().get("dbutils")
+
+sys.path.insert(0, str(Path.cwd() / "src"))
+
+# COMMAND ----------
+
+# Widgets: env (dev), mode (continuous / available_now), catalog.
 dbutils.widgets.text("env", "dev")
 dbutils.widgets.text("mode", "continuous")
+dbutils.widgets.text("catalog", "asx_dev")
 
 # COMMAND ----------
 
-# TODO (Phase 3): read Bronze, parse with src/asx_index/parse.py, deduplicate on
-# (symbol, bar_ts), idempotent MERGE into asx_dev.silver.asx_index_5m.
-raise NotImplementedError("silver_events is implemented in Phase 3")
+from asx_index.tables import ensure_tables, merge_silver
+
+ENV = dbutils.widgets.get("env")
+MODE = dbutils.widgets.get("mode")
+CATALOG = dbutils.widgets.get("catalog")
+
+ensure_tables(spark, CATALOG)
+
+
+def process_batch(batch_df, batch_id):
+    """One Bronze micro-batch: parse, classify, dedup, MERGE to Silver."""
+    summary = merge_silver(batch_df, CATALOG)
+    print(f"batch {batch_id}: {summary}")
+
+
+writer = (
+    spark.readStream.format("delta")
+    .table(f"{CATALOG}.bronze.kafka_asx_index")
+    .writeStream.foreachBatch(process_batch)
+    .option(
+        "checkpointLocation",
+        f"/Volumes/{CATALOG}/ops/checkpoints/silver_events",
+    )
+)
+if MODE == "available_now":
+    writer = writer.trigger(availableNow=True)
+else:
+    writer = writer.trigger(processingTime="1 minute")
+query = writer.start()
+print(f"Silver stream started (env={ENV}, mode={MODE})")
+if MODE == "available_now":
+    query.awaitTermination()
