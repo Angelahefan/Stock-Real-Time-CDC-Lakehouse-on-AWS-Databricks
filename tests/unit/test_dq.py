@@ -1,1 +1,16 @@
-IiIiRFEgdGVzdCBzY2FmZm9sZCDigJQgZXhwbGljaXRseSBza2lwcGVkLCBub3QgYSBmYWtlIHBhc3NpbmcgaW1wbGVtZW50YXRpb24uCgpSZWFzb246IHRoZSBEUSBydWxlIGVuZ2luZSAoc3JjL2FzeF9pbmRleC9kcS5weSkgaXMgaW1wbGVtZW50ZWQgaW4gUGhhc2UgNAooRGF0YSBRdWFsaXR5KS4gVGhlc2UgdGVzdHMgd2lsbCBjb3ZlciBSdWxlKG5hbWUsIGNvbmRpdGlvbiwgYWN0aW9uKSwKcXVhcmFudGluZSAvIHdhcm4gLyBmYWlsIGJlaGF2aW91ciwgbnVsbC12b2x1bWUgcG9saWN5IGFuZCBhYm5vcm1hbCBwcmljZXMuCiIiIgoKaW1wb3J0IHB5dGVzdAoKcHl0ZXN0bWFyayA9IHB5dGVzdC5tYXJrLnNraXAoCiAgICByZWFzb249IkRRIGVuZ2luZSBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSA0OyBubyBmYWtlIHBhc3NpbmcgdGVzdHMgaW4gUGhhc2UgMSIKKQoKCmRlZiB0ZXN0X2RxX3J1bGVzX3BsYWNlaG9sZGVyKCkgLT4gTm9uZToKICAgIHJhaXNlIEFzc2VydGlvbkVycm9yKCJ1bnJlYWNoYWJsZSDigJQgc2tpcHBlZCBzY2FmZm9sZCIpCg==
+"""DQ test scaffold — explicitly skipped, not a fake passing implementation.
+
+Reason: the DQ rule engine (src/asx_index/dq.py) is implemented in Phase 4
+(Data Quality). These tests will cover Rule(name, condition, action),
+quarantine / warn / fail behaviour, null-volume policy and abnormal prices.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.skip(
+    reason="DQ engine is implemented in Phase 4; no fake passing tests in Phase 1"
+)
+
+
+def test_dq_rules_placeholder() -> None:
+    raise AssertionError("unreachable — skipped scaffold")
