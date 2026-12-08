@@ -1,1 +1,13 @@
-IiIiUGhhc2UgMSBzdHViOiBNYXJrZXQtaG91cnMtYXdhcmUgZnJlc2huZXNzIGNoZWNrcy4KCkltcGxlbWVudGVkIGluIFBoYXNlIDYgKE1vbml0b3JpbmcpLgoiIiIKCgpkZWYgbWFpbigpIC0+IE5vbmU6CiAgICAiIiJFbnRyeXBvaW50LiBSYWlzZXMgTm90SW1wbGVtZW50ZWRFcnJvciB1bnRpbCBQaGFzZSA2LiIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigiZnJlc2huZXNzX2NoZWNrcyBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSA2IChNb25pdG9yaW5nKSIpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIG1haW4oKQo=
+"""Phase 1 stub: Market-hours-aware freshness checks.
+
+Implemented in Phase 6 (Monitoring).
+"""
+
+
+def main() -> None:
+    """Entrypoint. Raises NotImplementedError until Phase 6."""
+    raise NotImplementedError("freshness_checks is implemented in Phase 6 (Monitoring)")
+
+
+if __name__ == "__main__":
+    main()
