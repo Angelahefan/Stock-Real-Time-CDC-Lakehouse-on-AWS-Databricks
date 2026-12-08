@@ -1,1 +1,45 @@
-IyBBU1ggMjAwIDUtTWludXRlIEluZGV4IExha2Vob3VzZQoKUmVhbC10aW1lICg1LW1pbnV0ZSBwb2xsKSBBU1ggMjAwIGluZGV4IChgXkFYSk9gKSBwaXBlbGluZTogWWFob28gRmluYW5jZSB2aWEKYHlmaW5hbmNlYCDihpIgS2Fma2Eg4oaSIERhdGFicmlja3Mgb24gQVdTIChVbml0eSBDYXRhbG9nIGBhc3hfZGV2YCwgRGVsdGEgTGFrZSwKQnJvbnplIC8gU2lsdmVyIC8gR29sZCkuIERldmVsb3BtZW50IGVudmlyb25tZW50IG9ubHkg4oCUIG5vIHByb2R1Y3Rpb24gdGFyZ2V0LgoKLSBBcmNoaXRlY3R1cmU6IFtgZG9jcy9hcmNoaXRlY3R1cmUubWRgXShkb2NzL2FyY2hpdGVjdHVyZS5tZCkKLSBCaW5kaW5nIGRlY2lzaW9uczogW2Bkb2NzL2FyY2hpdGVjdHVyZS1kZWNpc2lvbnMubWRgXShkb2NzL2FyY2hpdGVjdHVyZS1kZWNpc2lvbnMubWQpCi0gUGhhc2UgcGxhbnM6IFtgZG9jcy9wbGFucy9gXShkb2NzL3BsYW5zLykgKFBoYXNlIDEgRm91bmRhdGlvbiDigKYgUGhhc2UgNyBEZXBsb3ltZW50KQoKIyMgU3RhdHVzCgotICoqU3RlcCAxIOKAlCBkb25lOioqIGNhdGFsb2cgYGFzeF9kZXZgIHdpdGggc2NoZW1hcyBgYnJvbnplYCwgYHNpbHZlcmAsIGBnb2xkYCwKICBgb3BzYCBjcmVhdGVkIG9uIFMzIChgczM6Ly9kYXRhYnJpY2tzLXN0b2NrLXN0cmVhbS9hc3hfZGV2L2AsIHJlZ2lvbgogIGBhcC1zb3V0aGVhc3QtMmApLgotICoqU3RlcCAyIC8gUGhhc2UgMiDigJQgbm90IHN0YXJ0ZWQ6KiogaW5nZXN0aW9uIChgc3JjL2luZ2VzdGlvbi9pbnRyYWRheV9pbmRleF9pbmdlc3QucHlgKQogIGlzIGEgc3R1YiB0byBiZSByZWdlbmVyYXRlZCBpbiBQaGFzZSAyLiBEbyBub3QgcnVuIGl0IHlldC4KLSAqKlBoYXNlIDEg4oCUIGluIHByb2dyZXNzOioqIHByb2plY3Qgc2tlbGV0b24gb25seSAoZm9sZGVycywgY29uZmlnLCBzY2hlbWEsCiAgaW50ZXJmYWNlIHN0dWJzLCB0ZXN0cykuIE5vIGJ1c2luZXNzIGxvZ2ljIGlzIGltcGxlbWVudGVkIHlldC4KCiMjIFF1aWNrc3RhcnQgKFdpbmRvd3MgUG93ZXJTaGVsbCkKCmBgYHBvd2Vyc2hlbGwKcHl0aG9uIC1tIHZlbnYgLnZlbnYKLlwudmVudlxTY3JpcHRzXEFjdGl2YXRlLnBzMQpweXRob24gLW0gcGlwIGluc3RhbGwgLXIgcmVxdWlyZW1lbnRzLnR4dCAtciByZXF1aXJlbWVudHMtZGV2LnR4dApweXRob24gLW0gcHl0ZXN0IHRlc3RzL3VuaXQgLXEKcnVmZiBjaGVjayBzcmMgdGVzdHMvdW5pdApgYGAKCiMjIFByZXJlcXVpc2l0ZXMKCi0gUHl0aG9uIDMuMTErIHdpdGggYSBjb21wYXRpYmxlIFB5U3BhcmsgcnVudGltZSAobG9jYWwgdGVzdHMgdXNlIFB5U3BhcmsgNC4zLjApLgotIEthZmthIGJyb2tlciByZWFjaGFibGUgZnJvbSB0aGUgbWFjaGluZSBydW5uaW5nIHRoZSBwcm9kdWNlcjsgdGhlIGxvY2FsLWRldgogIGJvb3RzdHJhcCBhZGRyZXNzIGRlZmF1bHRzIHRvIGBsb2NhbGhvc3Q6OTA5MmAgKGVudmlyb25tZW50IHZhcmlhYmxlCiAgYEtBRktBX0JPT1RTVFJBUF9TRVJWRVJTYCkuIE5vIGNyZWRlbnRpYWxzIGFyZSBzdG9yZWQgaW4gdGhpcyByZXBvc2l0b3J5LgotIERhdGFicmlja3Mgd29ya3NwYWNlIGFjY2VzcyBmb3IgYGRhdGFicmlja3MgYnVuZGxlIHZhbGlkYXRlIC10IGRldmAKICAoUGhhc2UgMSBkb2VzIG5vdCBydW4gdGhpczsgaXQgaXMgYmxvY2tlZCB1bnRpbCB3b3Jrc3BhY2UgYWNjZXNzIGlzIGF2YWlsYWJsZSkuCi0gYHlmaW5hbmNlYCBhbmQgYGNvbmZsdWVudC1rYWZrYWAgKHJ1bnRpbWUgZGVwZW5kZW5jaWVzKS4KCiMjIExheW91dAoKU2VlIGBkb2NzL2FyY2hpdGVjdHVyZS5tZGAgU2VjdGlvbiAxMSBmb3IgdGhlIHJlcG9zaXRvcnkgdHJlZS4gU2hhcmVkIGxvZ2ljIGxpdmVzCmluIGBzcmMvYXN4X2luZGV4L2A7IG5vdGVib29rcyBpbiBgbm90ZWJvb2tzL2AgYXJlIHRoaW4gRGF0YWJyaWNrcyBlbnRyeXBvaW50czsKb3BlcmF0aW9uYWwgZW50cnlwb2ludHMgbGl2ZSBpbiBgb3BzL2AuCg==
+# ASX 200 5-Minute Index Lakehouse
+
+Real-time (5-minute poll) ASX 200 index (`^AXJO`) pipeline: Yahoo Finance via
+`yfinance` → Kafka → Databricks on AWS (Unity Catalog `asx_dev`, Delta Lake,
+Bronze / Silver / Gold). Development environment only — no production target.
+
+- Architecture: [`docs/architecture.md`](docs/architecture.md)
+- Binding decisions: [`docs/architecture-decisions.md`](docs/architecture-decisions.md)
+- Phase plans: [`docs/plans/`](docs/plans/) (Phase 1 Foundation … Phase 7 Deployment)
+
+## Status
+
+- **Step 1 — done:** catalog `asx_dev` with schemas `bronze`, `silver`, `gold`,
+  `ops` created on S3 (`s3://databricks-stock-stream/asx_dev/`, region
+  `ap-southeast-2`).
+- **Step 2 / Phase 2 — not started:** ingestion (`src/ingestion/intraday_index_ingest.py`)
+  is a stub to be regenerated in Phase 2. Do not run it yet.
+- **Phase 1 — in progress:** project skeleton only (folders, config, schema,
+  interface stubs, tests). No business logic is implemented yet.
+
+## Quickstart (Windows PowerShell)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests/unit -q
+ruff check src tests/unit
+```
+
+## Prerequisites
+
+- Python 3.11+ with a compatible PySpark runtime (local tests use PySpark 4.3.0).
+- Kafka broker reachable from the machine running the producer; the local-dev
+  bootstrap address defaults to `localhost:9092` (environment variable
+  `KAFKA_BOOTSTRAP_SERVERS`). No credentials are stored in this repository.
+- Databricks workspace access for `databricks bundle validate -t dev`
+  (Phase 1 does not run this; it is blocked until workspace access is available).
+- `yfinance` and `confluent-kafka` (runtime dependencies).
+
+## Layout
+
+See `docs/architecture.md` Section 11 for the repository tree. Shared logic lives
+in `src/asx_index/`; notebooks in `notebooks/` are thin Databricks entrypoints;
+operational entrypoints live in `ops/`.
