@@ -1,1 +1,46 @@
-IiIiT3BlcmF0aW9uYWwgaGVscGVyczogT3BzIHRhYmxlcywgcnVuIGxvZ2dpbmcsIGFsZXJ0cywgU1FMIHJldHJpZXMuCgpQaGFzZSAxOiBpbnRlcmZhY2Ugc3R1YiBvbmx5LiBSdW4gbG9nZ2luZyAvIGFsZXJ0aW5nIGFyZSBpbXBsZW1lbnRlZCBpbgpQaGFzZSA1IChFcnJvciBIYW5kbGluZykgYW5kIFBoYXNlIDYgKE1vbml0b3JpbmcpLgoiIiIKCmZyb20gX19mdXR1cmVfXyBpbXBvcnQgYW5ub3RhdGlvbnMKCmZyb20gdHlwaW5nIGltcG9ydCBBbnkKCgpkZWYgZW5zdXJlX29wc190YWJsZXMoc3Bhcms6IEFueSwgY2F0YWxvZzogc3RyKSAtPiBOb25lOgogICAgIiIiQ3JlYXRlIHRoZSBPcHMgdGFibGVzIGlmIHRoZXkgZG8gbm90IGV4aXN0LgoKICAgIFJhaXNlcyBOb3RJbXBsZW1lbnRlZEVycm9yIHVudGlsIFBoYXNlIDUgaW1wbGVtZW50cyBpdC4KICAgICIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigiZW5zdXJlX29wc190YWJsZXMgaXMgaW1wbGVtZW50ZWQgaW4gUGhhc2UgNSIpCgoKZGVmIGxvZ19ydW4oCiAgICBzcGFyazogQW55LAogICAgb3BzOiBzdHIsCiAgICBwaXBlbGluZTogc3RyLAogICAgdGFzazogc3RyLAogICAgc3RhdHVzOiBzdHIsCiAgICBzdGFydGVkX2F0OiBBbnksCiAgICByb3dzX2luOiBpbnQgPSAwLAogICAgcm93c19vdXQ6IGludCA9IDAsCiAgICByb3dzX3JlamVjdGVkOiBpbnQgPSAwLAogICAgYmF0Y2hfaWQ6IGludCB8IE5vbmUgPSBOb25lLAogICAgZXJyb3I6IHN0ciB8IE5vbmUgPSBOb25lLAogICAgZGV0YWlsczogc3RyIHwgTm9uZSA9IE5vbmUsCikgLT4gTm9uZToKICAgICIiIldyaXRlIG9uZSBydW4gcmVjb3JkIHRvIG9wcy5waXBlbGluZV9ydW5zLgoKICAgIFJhaXNlcyBOb3RJbXBsZW1lbnRlZEVycm9yIHVudGlsIFBoYXNlIDUgaW1wbGVtZW50cyBpdC4KICAgICIiIgogICAgcmFpc2UgTm90SW1wbGVtZW50ZWRFcnJvcigibG9nX3J1biBpcyBpbXBsZW1lbnRlZCBpbiBQaGFzZSA1IikKCgpkZWYgcmFpc2VfYWxlcnQoc3Bhcms6IEFueSwgb3BzOiBzdHIsIGFsZXJ0X3R5cGU6IHN0ciwgbWVzc2FnZTogc3RyKSAtPiBOb25lOgogICAgIiIiV3JpdGUgYSBkZWR1cGxpY2F0ZWQgYWxlcnQgdG8gb3BzLmFsZXJ0cy4KCiAgICBSYWlzZXMgTm90SW1wbGVtZW50ZWRFcnJvciB1bnRpbCBQaGFzZSA2IGltcGxlbWVudHMgaXQuCiAgICAiIiIKICAgIHJhaXNlIE5vdEltcGxlbWVudGVkRXJyb3IoInJhaXNlX2FsZXJ0IGlzIGltcGxlbWVudGVkIGluIFBoYXNlIDYiKQo=
+"""Operational helpers: Ops tables, run logging, alerts, SQL retries.
+
+Phase 1: interface stub only. Run logging / alerting are implemented in
+Phase 5 (Error Handling) and Phase 6 (Monitoring).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def ensure_ops_tables(spark: Any, catalog: str) -> None:
+    """Create the Ops tables if they do not exist.
+
+    Raises NotImplementedError until Phase 5 implements it.
+    """
+    raise NotImplementedError("ensure_ops_tables is implemented in Phase 5")
+
+
+def log_run(
+    spark: Any,
+    ops: str,
+    pipeline: str,
+    task: str,
+    status: str,
+    started_at: Any,
+    rows_in: int = 0,
+    rows_out: int = 0,
+    rows_rejected: int = 0,
+    batch_id: int | None = None,
+    error: str | None = None,
+    details: str | None = None,
+) -> None:
+    """Write one run record to ops.pipeline_runs.
+
+    Raises NotImplementedError until Phase 5 implements it.
+    """
+    raise NotImplementedError("log_run is implemented in Phase 5")
+
+
+def raise_alert(spark: Any, ops: str, alert_type: str, message: str) -> None:
+    """Write a deduplicated alert to ops.alerts.
+
+    Raises NotImplementedError until Phase 6 implements it.
+    """
+    raise NotImplementedError("raise_alert is implemented in Phase 6")
