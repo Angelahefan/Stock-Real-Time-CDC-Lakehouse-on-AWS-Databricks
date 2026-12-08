@@ -1,1 +1,36 @@
-IiIiTG9jYWwgU3BhcmsgZml4dHVyZSBmb3IgdW5pdCB0ZXN0cy4KCkRldGVybWluaXN0aWMgdGltZXpvbmUgKFVUQykgYW5kIG1pbmltYWwgc2h1ZmZsZSBwYXJ0aXRpb25zLiBJZiBubyBKVk0gaXMKYXZhaWxhYmxlIGluIHRoaXMgZW52aXJvbm1lbnQsIHRoZSBmaXh0dXJlIHNraXBzIFNwYXJrLWRlcGVuZGVudCB0ZXN0cwppbnN0ZWFkIG9mIGZhaWxpbmcgdGhlbSDigJQgc2NoZW1hL2NvbmZpZyB0ZXN0cyBkbyBub3QgbmVlZCBTcGFyay4KIiIiCgpmcm9tIF9fZnV0dXJlX18gaW1wb3J0IGFubm90YXRpb25zCgppbXBvcnQgc3lzCgppbXBvcnQgcHl0ZXN0CgpzeXMucGF0aC5pbnNlcnQoMCwgInNyYyIpCgoKQHB5dGVzdC5maXh0dXJlKHNjb3BlPSJzZXNzaW9uIikKZGVmIHNwYXJrKCk6CiAgICAiIiJTZXNzaW9uLXNjb3BlZCBsb2NhbCBTcGFya1Nlc3Npb24sIG9yIHNraXAgaWYgdGhlIEpWTSBpcyB1bmF2YWlsYWJsZS4iIiIKICAgIHRyeToKICAgICAgICBmcm9tIHB5c3Bhcmsuc3FsIGltcG9ydCBTcGFya1Nlc3Npb24KICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZXhjOiAgIyBub3FhOiBCTEUwMDEKICAgICAgICBweXRlc3Quc2tpcChmIlB5U3BhcmsgdW5hdmFpbGFibGU6IHtleGN9IikKICAgIHRyeToKICAgICAgICBzZXNzaW9uID0gKAogICAgICAgICAgICBTcGFya1Nlc3Npb24uYnVpbGRlci5tYXN0ZXIoImxvY2FsWzFdIikKICAgICAgICAgICAgLmFwcE5hbWUoImFzeC1pbmRleC11bml0LXRlc3RzIikKICAgICAgICAgICAgLmNvbmZpZygic3Bhcmsuc3FsLnNlc3Npb24udGltZVpvbmUiLCAiVVRDIikKICAgICAgICAgICAgLmNvbmZpZygic3Bhcmsuc3FsLnNodWZmbGUucGFydGl0aW9ucyIsICIxIikKICAgICAgICAgICAgLmNvbmZpZygic3BhcmsudWkuZW5hYmxlZCIsICJmYWxzZSIpCiAgICAgICAgICAgIC5nZXRPckNyZWF0ZSgpCiAgICAgICAgKQogICAgZXhjZXB0IEV4Y2VwdGlvbiBhcyBleGM6ICAjIG5vcWE6IEJMRTAwMSAtIEpWTSBtaXNzaW5nLCBldGMuCiAgICAgICAgcHl0ZXN0LnNraXAoZiJTcGFya1Nlc3Npb24gdW5hdmFpbGFibGUgKEpWTT8pOiB7ZXhjfSIpCiAgICB5aWVsZCBzZXNzaW9uCiAgICBzZXNzaW9uLnN0b3AoKQo=
+"""Local Spark fixture for unit tests.
+
+Deterministic timezone (UTC) and minimal shuffle partitions. If no JVM is
+available in this environment, the fixture skips Spark-dependent tests
+instead of failing them — schema/config tests do not need Spark.
+"""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+sys.path.insert(0, "src")
+
+
+@pytest.fixture(scope="session")
+def spark():
+    """Session-scoped local SparkSession, or skip if the JVM is unavailable."""
+    try:
+        from pyspark.sql import SparkSession
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"PySpark unavailable: {exc}")
+    try:
+        session = (
+            SparkSession.builder.master("local[1]")
+            .appName("asx-index-unit-tests")
+            .config("spark.sql.session.timeZone", "UTC")
+            .config("spark.sql.shuffle.partitions", "1")
+            .config("spark.ui.enabled", "false")
+            .getOrCreate()
+        )
+    except Exception as exc:  # noqa: BLE001 - JVM missing, etc.
+        pytest.skip(f"SparkSession unavailable (JVM?): {exc}")
+    yield session
+    session.stop()
