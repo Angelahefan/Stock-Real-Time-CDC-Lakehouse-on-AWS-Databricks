@@ -13,6 +13,7 @@ resources:
             notebook_path: /notebooks/bronze_kafka_stream
             base_parameters:
               env: dev
+              mode: continuous
     asx_silver_stream:
       name: "[dev] asx_silver_stream"
       tasks:
@@ -21,6 +22,7 @@ resources:
             notebook_path: /notebooks/silver_events
             base_parameters:
               env: dev
+              mode: continuous
     asx_gold_batch:
       name: "[dev] asx_gold_batch"
       tasks:
