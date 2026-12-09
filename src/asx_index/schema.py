@@ -262,3 +262,19 @@ ALERT_SCHEMA = StructType(
         StructField("details", StringType(), nullable=True),
     ]
 )
+
+#: One row per (metric, check minute) in ``ops.monitoring_metrics``
+#: (Phase 6 audit M1): the persisted lateness/backlog aggregation so
+#: the numbers behind the alerts are queryable instead of computed
+#: and discarded. ``metric_value`` is NULL for percentile metrics
+#: with no sample yet.
+MONITORING_METRIC_SCHEMA = StructType(
+    [
+        StructField("metric_id", StringType(), nullable=False),
+        StructField("metric_name", StringType(), nullable=False),
+        StructField("metric_value", DoubleType(), nullable=True),
+        StructField("checked_at", TimestampType(), nullable=False),
+        StructField("run_id", StringType(), nullable=True),
+        StructField("details", StringType(), nullable=True),
+    ]
+)
