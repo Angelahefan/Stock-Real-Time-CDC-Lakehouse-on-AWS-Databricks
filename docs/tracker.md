@@ -36,7 +36,7 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 - [x] Silver `foreachBatch` MERGE, Gold fact/daily/MA5/MA20 via CDF cursors
 - [x] Local tests green: 124 passed, 2 skipped; ruff clean (latest run 2026-12-09)
 - [x] Bronze Databricks fixes pushed 2026-12-09: repo-root import for Git-folder runs, available_now default (jobs pin continuous), shaded JAAS login module, Aiven CA PEM truststore (commits `1622e4e`–`9d08309`)
-- [ ] Run Bronze → Silver → Gold on Databricks (Bronze connection work done; first Bronze run result to confirm)
+- [ ] Run Bronze → Silver → Gold on Databricks (Bronze verified 2026-12-09: Run All succeeded, `SELECT COUNT(*)` = 0 as expected after close; Silver/Gold runs pending)
 - [ ] Confirm the 30-minute source-lag allowance with Angela (post-close grace 30 min is approved; source-lag allowance is separate)
 
 ## Phase 4 — Data quality (not started)
@@ -63,5 +63,5 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 ## Follow-ups
 
 - [x] Aiven password rotated 2026-12-09 (old password was pasted in chat; new password is in the Databricks secret, never in chat or code)
-- [x] Databricks secret scope `asx-kafka`, key `sasl-password` — stored 2026-12-09 (save script printed success); Bronze run verification is the next step
+- [x] Databricks secret scope `asx-kafka`, key `sasl-password` — stored 2026-12-09; Bronze Run All verified the same evening (count 0, expected after close)
 - [ ] Producer scheduling (every 5 min, ASX hours)
