@@ -52,6 +52,7 @@ from asx_index.recovery import (
     SourceRead,
     build_backfill_plan,
     execute_backfill,
+    preview_backfill_conflicts,
     read_bronze_source,
     read_kafka_source,
     read_yahoo_source,
@@ -60,6 +61,7 @@ from asx_index.tables import (
     apply_gold_daily,
     apply_gold_fact,
     apply_gold_ma,
+    build_silver_batch,
     merge_silver,
 )
 
@@ -173,6 +175,29 @@ def _read_source_fn(spark, catalog: str, args) -> object:
     return read
 
 
+def _preview_fn(spark, catalog: str, run_id: str):
+    """Conflict-preview adapter for the backfill dry-run (plan §9.2).
+
+    Parses the batch with the SAME shared parse/DQ/classify path as
+    ``merge_silver`` (``build_silver_batch`` — no second path),
+    reads the current Silver rows for those keys, and returns the
+    preview: which already-accepted rows the batch would change, with
+    before/after values. Read-only; performs no writes.
+    """
+    from asx_index.tables import _read_silver_accepted
+
+    def preview(read: SourceRead) -> dict:
+        built = build_silver_batch(
+            read.batch.collect(),
+            approved_override=True,
+            run_id=run_id,
+        )
+        accepted = _read_silver_accepted(spark, catalog, built.candidates)
+        return preview_backfill_conflicts(built.candidates, accepted)
+
+    return preview
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entrypoint. Returns a process exit code (0 ok, 1 failed, 2 args)."""
     parser = argparse.ArgumentParser(
@@ -274,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
             apply_gold_fn=_apply_gold_fn(spark, args.catalog),
             write_run_fn=_write_run_fn(spark, args.catalog),
             existing_runs=_existing_runs(spark, args.catalog, plan.replay_id),
+            preview_fn=_preview_fn(spark, args.catalog, plan.replay_id),
             update_work_item_fn=lambda work_item_id, status, **kw: (
                 update_work_item_status(
                     spark, args.catalog, work_item_id, status, **kw
@@ -298,10 +324,40 @@ def main(argv: list[str] | None = None) -> int:
         )
         if result["missing_slots"]:
             print(f"  missing slots: {result['missing_slots'][:10]}")
+        preview = result.get("conflict_preview") or {}
+        changes = preview.get("would_change") or []
+        print(
+            f"  conflict preview: {preview.get('would_change_count', 0)} "
+            "accepted row(s) would change, "
+            f"{preview.get('insert_count', 0)} new, "
+            f"{preview.get('stale_count', 0)} stale, "
+            f"{preview.get('conflict_count', 0)} conflict(s)"
+        )
+        for entry in changes[:10]:
+            before, after = entry["before"], entry["after"]
+            print(
+                f"    {entry['symbol']}|{entry['bar_ts']}: "
+                f"close {before['close']}->{after['close']} "
+                f"(offset {before['offset']}->{after['offset']}, "
+                f"source {after['topic']})"
+            )
+        if len(changes) > 10:
+            print(f"    ... and {len(changes) - 10} more")
+        for conflict in preview.get("conflicts") or []:
+            print(
+                f"    CONFLICT {conflict['symbol']}|{conflict['bar_ts']}: "
+                f"{conflict['reason']}"
+            )
         print("  writes: none (dry-run)")
     else:
         print(f"backfill succeeded: {plan.replay_id}")
         print(f"  silver: {result['silver']}")
+        preview = result.get("conflict_preview") or {}
+        if preview.get("would_change_count"):
+            print(
+                f"  accepted rows changed: {preview['would_change_count']} "
+                "(before/after values recorded in the run row)"
+            )
         for consumer, summary in result["gold"].items():
             print(f"  {consumer}: {summary}")
         if result["missing_slots"]:
