@@ -33,6 +33,14 @@ Bronze / Silver / Gold). Development environment only — no production target.
   Aiven CA PEM truststore). Silver/Gold runs on Databricks still pending;
   first live end-to-end trace (Yahoo → Aiven → Bronze → Silver → Gold)
   awaits a market-hours producer run.
+- **Phase 4 — code done, Databricks run pending:** data quality (DQ rule
+  engine with quarantine/warn/fail actions, deterministic quarantine and
+  `dq_results` writers, dataset-level checks, version-bound Gold
+  publication gate, quarantine review) is implemented locally. Local
+  checks pass: `pytest` 173 passed / 1 skipped, `ruff` clean. The
+  Spark writers and gate are written but unexecuted on Databricks;
+  the opt-in integration test is
+  `tests/integration/test_data_quality_on_databricks.py`.
 
 ## Ingestion (Phase 2)
 
