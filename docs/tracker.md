@@ -57,7 +57,7 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 ## Phase 7 — Deployment (not started)
 
 - [ ] `databricks bundle validate -t dev` (blocked: no CLI/workspace access from here)
-- [ ] CI/CD via GitHub Actions (workflow file now in repo, commit `c6685d6`; will run on the next push — check the Actions tab)
+- [ ] CI/CD via GitHub Actions (workflow in repo, commit `c6685d6`; first 3 runs on main all green 2026-12-09, ~1m15s each; first run showed 1 warning annotation, run itself successful)
 - [ ] End-to-end live trace: Yahoo → Aiven → Bronze → Silver → Gold on Databricks
 
 ## Follow-ups
