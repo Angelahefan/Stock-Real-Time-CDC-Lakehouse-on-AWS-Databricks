@@ -50,7 +50,10 @@ sys.path.insert(0, str(_repo_root() / "src"))
 # kafka_secret_scope / kafka_secret_password_key (Databricks secret scope
 # holding the SASL password; only read when a username is set).
 dbutils.widgets.text("env", "dev")
-dbutils.widgets.text("mode", "continuous")
+# Default available_now: ad-hoc runs on Serverless cannot use a
+# ProcessingTime trigger; the DAB jobs pin mode=continuous via
+# base_parameters in resources/asx_index.jobs.yml.
+dbutils.widgets.text("mode", "available_now")
 dbutils.widgets.text("catalog", "asx_dev")
 dbutils.widgets.text("kafka_topic", "asx_index_5m")
 dbutils.widgets.text("kafka_bootstrap_servers", "kafka-stock-toangelamail-2b09.g.aivencloud.com:22753")
