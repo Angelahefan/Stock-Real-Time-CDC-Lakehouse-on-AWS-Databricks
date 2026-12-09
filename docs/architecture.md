@@ -90,7 +90,8 @@ agg_asx_index_5m_ma                fact_asx_index_5m
           v
 Ops / Observability
 pipeline_runs, watermarks, quarantine, dq_results,
-alerts, dq_gate_results, freshness_results, integrity_results
+alerts, dq_gate_results, freshness_results, integrity_results,
+monitoring_metrics
 ```
 
 ### 2.2 数据层职责
@@ -367,6 +368,7 @@ Notebook 负责组织 Spark 执行步骤、读取参数、调用模块和展示�
 - `asx_dev.ops.dq_gate_results`
 - `asx_dev.ops.freshness_results`
 - `asx_dev.ops.integrity_results`
+- `asx_dev.ops.monitoring_metrics` — persisted lateness/backlog aggregation (Phase 6 audit M1, approved 2026-12-09; see ADR-005 §6.13)
 
 运行记录至少包括：`run_id, pipeline, task, status, started_at, ended_at, duration_s, rows_in, rows_out, rows_rejected, batch_id, error, details`。
 
