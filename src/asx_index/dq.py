@@ -1384,8 +1384,10 @@ def revalidate_quarantine_record(
     if accepted is not None:
         # ADR-001: a cross-partition correction conflict must be
         # resolved by a human — never silently reprocessed, even when
-        # the payload itself is valid. (An approved override bypasses
-        # the offset guard only, via resolve_against_accepted.)
+        # the payload itself is valid. (An approved Yahoo override
+        # bypasses the offset guard only, via
+        # resolve_against_accepted; an approved override on its own
+        # bypasses age routing only — audit H1.)
         candidate = candidate_from_bar(
             bar,
             topic=topic or "",
@@ -1450,7 +1452,7 @@ def candidate_from_bar(
     replay_run_id: str | None = None,
 ) -> Any:
     """Build a SilverCandidate from a revalidated bar (review path)."""
-    from asx_index.tables import SilverCandidate
+    from asx_index.tables import SilverCandidate, is_yahoo_override
 
     return SilverCandidate(
         symbol=bar.symbol,
@@ -1467,4 +1469,11 @@ def candidate_from_bar(
         ingestion_mode=bar.ingestion_mode,
         approved_override=approved_override,
         replay_run_id=replay_run_id,
+        # Durable approved-Yahoo-override marker (audit H1): set only
+        # for a Yahoo-override row, so the Silver row records it.
+        override_replay_id=(
+            replay_run_id
+            if is_yahoo_override(topic, offset, approved_override)
+            else None
+        ),
     )
