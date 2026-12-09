@@ -1,34 +1,108 @@
-# Minimal valid dev job scaffold — Phase 1.
-# Do NOT schedule unfinished tasks. Streaming jobs must start independently;
-# no sequential dependency among never-ending streams. Job wiring, triggers
-# and compute are finalised in Phase 7. These are resource keys, not deployed
-# job IDs.
+# Dev-only Databricks Jobs — Phase 7 (Deployment).
+# Bundle: asx_index, target dev ONLY. No prod/staging target exists
+# (see databricks.yml). Resource keys, not deployed job IDs:
+#   asx_bronze_stream, asx_silver_stream, asx_gold_batch, asx_monitoring,
+#   asx_eod_reconciliation, asx_historical_backfill, asx_integration_test
+#
+# Compute (closes Phase 1-4 audit M2 and Phase 6 audit M4 remainder):
+# every task runs on an explicit job cluster (job_cluster_key). The
+# two cluster definitions below mirror resources/cluster_policy.json
+# (Spark 16.4.x-scala2.12, i3.xlarge, autoscale 1-2, Photon parquet
+# writer). That JSON file is an artifact only — it does NOT create a
+# workspace policy; the policy must be created/applied separately and
+# its policy_id added to the clusters before first deploy (see the
+# README deployment runbook). Serverless cannot run the deployed
+# streams: continuous triggers are not supported there (observed
+# 2026-12-09, [INFINITE_STREAMING_TRIGGER_NOT_SUPPORTED]), so the
+# streaming jobs need classic job clusters.
+#
+# Paths (closes Phase 1-4 audit M2): notebook_path / python_file are
+# bundle-relative; DAB resolves them against the bundle root at
+# deploy time. Absolute workspace paths (/notebooks/..., /ops/...)
+# were wrong and are gone. `databricks bundle validate -t dev` must
+# confirm the resolution — it is blocked here (no CLI/workspace
+# access), so this is a manual step in the runbook, not a claim.
+#
+# Streaming jobs start independently; never chain endless streams
+# behind each other's completion. Gold consumers run hourly as a
+# batch; MA is a CDF incremental batch, not a stream, and needs no
+# streaming checkpoint. max_concurrent_runs: 1 serialises runs of
+# one job; it does NOT serialise different jobs touching the same
+# tables — the backfill runbook covers that separately.
 resources:
   jobs:
     asx_bronze_stream:
       name: "[dev] asx_bronze_stream"
+      max_concurrent_runs: 1
+      job_clusters:
+        - job_cluster_key: asx_stream_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: bronze_kafka_stream
+          job_cluster_key: asx_stream_cluster
           notebook_task:
-            notebook_path: /notebooks/bronze_kafka_stream
+            notebook_path: notebooks/bronze_kafka_stream
             base_parameters:
               env: dev
               mode: continuous
     asx_silver_stream:
       name: "[dev] asx_silver_stream"
+      max_concurrent_runs: 1
+      job_clusters:
+        - job_cluster_key: asx_stream_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: silver_events
+          job_cluster_key: asx_stream_cluster
           notebook_task:
-            notebook_path: /notebooks/silver_events
+            notebook_path: notebooks/silver_events
             base_parameters:
               env: dev
               mode: continuous
     asx_gold_batch:
       name: "[dev] asx_gold_batch"
+      # Hourly Gold (Phase 7, DEP3): each consumer (fact, daily, MA)
+      # reads Silver CDF, prepares a version-pinned candidate, passes
+      # its DQ gate, MERGEs its own target and advances its own
+      # cursor (ADR-002). Runs hourly even outside the session; with
+      # no new Silver changes a run is a no-op. Sequential tasks:
+      # fact/daily first, MA second (MA reads Silver, not fact, but
+      # serialising avoids concurrent Delta writes to ops.watermarks
+      # from one job run).
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 * * * *"
+        timezone_id: "Australia/Sydney"
+        pause_status: "UNPAUSED"
+      job_clusters:
+        - job_cluster_key: asx_batch_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: gold_star_schema
+          job_cluster_key: asx_batch_cluster
           notebook_task:
-            notebook_path: /notebooks/gold_star_schema
+            notebook_path: notebooks/gold_star_schema
             base_parameters:
               env: dev
         # Phase 6 audit M1 (carried over from the Phase 1–4 audit):
@@ -36,8 +110,11 @@ resources:
         # incremental batch (notebooks/gold_streaming_aggregates.py),
         # not a stream, with its own independent gold_ma cursor.
         - task_key: gold_streaming_aggregates
+          job_cluster_key: asx_batch_cluster
+          depends_on:
+            - task_key: gold_star_schema
           notebook_task:
-            notebook_path: /notebooks/gold_streaming_aggregates
+            notebook_path: notebooks/gold_streaming_aggregates
             base_parameters:
               env: dev
     asx_monitoring:
@@ -46,25 +123,36 @@ resources:
       # Sydney session, Mon–Fri, Australia/Sydney (DST-aware).
       # Hours 10-15 (last run 15:55): the 16:00 run onwards would only
       # record NOT_APPLICABLE after the 16:00 close, so the 11
-      # post-close runs/day are dropped (L6).
+      # post-close runs/day are dropped (Phase 6 audit L6).
       # max_concurrent_runs 1 prevents overlapping check runs.
       max_concurrent_runs: 1
       schedule:
         quartz_cron_expression: "0 0/5 10-15 * * MON-FRI"
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
+      job_clusters:
+        - job_cluster_key: asx_batch_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         # Phase 6 audit M4 (partial): these are argparse CLIs, not
         # notebooks, so they run as spark_python_task — matching the
-        # Phase 5 backfill job. (Compute/paths/bundle validation is
-        # Phase 7's work, not fixed here.)
+        # Phase 5 backfill job.
         - task_key: freshness_checks
+          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ops/freshness_checks.py
             parameters:
               - "--catalog"
               - "asx_dev"
         - task_key: pipeline_integrity_checks
+          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ops/pipeline_integrity_checks.py
             parameters:
@@ -82,11 +170,22 @@ resources:
         quartz_cron_expression: "0 0 17 * * MON-FRI"
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
+      job_clusters:
+        - job_cluster_key: asx_batch_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         # Phase 6 audit M4 (partial): an argparse CLI, not a notebook,
         # so it runs as spark_python_task — matching the Phase 5
-        # backfill job. (Compute/paths/bundle validation is Phase 7.)
+        # backfill job.
         - task_key: recon_eod
+          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ops/recon_eod.py
             parameters:
@@ -101,8 +200,23 @@ resources:
       # --incident-id are required; the task defaults to --dry-run and
       # refuses to write without --execute. Pause Silver and affected
       # Gold writers before executing (Bronze keeps running).
+      # max_concurrent_runs: 1 serialises runs of THIS job only — it
+      # does not serialise against the Silver/Gold jobs, so the
+      # operator pause in the runbook still applies (Phase 5 audit M3).
+      max_concurrent_runs: 1
+      job_clusters:
+        - job_cluster_key: asx_batch_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: backfill_replay
+          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ops/backfill_replay.py
             parameters:
@@ -115,9 +229,40 @@ resources:
               - "--dry-run"
     asx_integration_test:
       name: "[dev] asx_integration_test"
+      # Deployment smoke test (Phase 7, DEP3). Runs the thin
+      # ops/run_integration_test.py entrypoint: imports, late-arrival
+      # config, 30m/24h routing boundaries, DQ separation, backfill
+      # authorisation (dry-run writes nothing, unapproved execute is
+      # rejected), one scratch table in an isolated test schema
+      # (created, written, read back, dropped unless --keep), the 11
+      # Ops tables present, and the no-watermark guard. It writes
+      # exactly one ops.pipeline_runs row for itself and never touches
+      # business tables, checkpoints or Kafka.
+      # The full Kafka -> Bronze -> Silver -> Gold trace,
+      # duplicate/replay idempotency, CDF cursor crash/retry and
+      # approved isolated backfill are the manual DEP8 rehearsal in
+      # the README runbook, not this job.
+      # (Replaces the Phase 1 scaffold, which pointed at a pytest
+      # file and could never fail — the remaining half of the
+      # carried-over Phase 1–4 audit M1.)
+      max_concurrent_runs: 1
+      job_clusters:
+        - job_cluster_key: asx_batch_cluster
+          new_cluster:
+            spark_version: 16.4.x-scala2.12
+            node_type_id: i3.xlarge
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            spark_conf:
+              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
-        - task_key: silver_to_gold
-          notebook_task:
-            notebook_path: /tests/integration/test_silver_to_gold_on_databricks
-            base_parameters:
-              env: dev
+        - task_key: run_integration_test
+          job_cluster_key: asx_batch_cluster
+          spark_python_task:
+            python_file: ops/run_integration_test.py
+            parameters:
+              - "--catalog"
+              - "asx_dev"
+              - "--test-schema"
+              - "integration_test"
