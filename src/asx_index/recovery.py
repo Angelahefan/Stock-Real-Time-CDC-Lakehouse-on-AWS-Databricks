@@ -269,6 +269,96 @@ class SourceRead:
 GOLD_CONSUMERS = ("gold_fact", "gold_daily", "gold_ma")
 
 
+def preview_backfill_conflicts(
+    candidates: list[Any],
+    accepted_by_key: dict[tuple[str, datetime], Any],
+) -> dict[str, Any]:
+    """Conflict preview for a backfill batch (plan §9.2 step 3).
+
+    Pure: runs the same ``apply_silver_batch`` resolution the merge
+    would run and lists the keys where the batch would CHANGE an
+    already-accepted Silver row, with before/after values. Also
+    reports the keys that would be inserts, no-ops, stale, or
+    conflicts — the operator sees the full impact before approving.
+    """
+    from asx_index.tables import apply_silver_batch
+
+    outcome = apply_silver_batch(candidates, accepted_by_key)
+
+    def _values(candidate: Any) -> dict[str, Any]:
+        return {
+            "open": candidate.open,
+            "high": candidate.high,
+            "low": candidate.low,
+            "close": candidate.close,
+            "volume": candidate.volume,
+            "offset": candidate.offset,
+            "topic": candidate.topic,
+            "override_replay_id": candidate.override_replay_id,
+        }
+
+    would_change: list[dict[str, Any]] = []
+    for candidate in outcome.updates:
+        accepted = accepted_by_key[candidate.key]
+        would_change.append(
+            {
+                "symbol": candidate.symbol,
+                "bar_ts": candidate.bar_ts.isoformat(),
+                "resolution": "update",
+                "before": _values(accepted),
+                "after": _values(candidate),
+            }
+        )
+    return {
+        "would_change": would_change,
+        "would_change_count": len(would_change),
+        "insert_count": len(outcome.inserts),
+        "noop_count": len(outcome.noops),
+        "stale_count": len(outcome.stale),
+        "conflict_count": len(outcome.conflicts),
+        "conflicts": [
+            {
+                "symbol": conflict.key[0],
+                "bar_ts": conflict.key[1].isoformat(),
+                "reason": conflict.reason,
+            }
+            for conflict in outcome.conflicts
+        ],
+    }
+
+
+def _override_summary(preview: dict[str, Any] | None) -> str:
+    """Compact before/after summary of a preview for the run record.
+
+    Only the changes that would actually land in Silver are listed
+    (first 10, then a count). The full preview stays in the returned
+    result dict; this string is what the ``ops.pipeline_runs`` row
+    records, so an approved Yahoo override's before/after values are
+    auditable after the fact.
+    """
+    if not preview:
+        return ""
+    changes = preview.get("would_change") or []
+    if not changes:
+        return "overrides: none (no accepted row would change)"
+    parts = []
+    for entry in changes[:10]:
+        before = entry["before"]
+        after = entry["after"]
+        parts.append(
+            f"{entry['symbol']}|{entry['bar_ts']}: "
+            f"close {before['close']}->{after['close']} "
+            f"(offset {before['offset']}->{after['offset']}, "
+            f"source {after['topic']})"
+        )
+    suffix = (
+        f" (+{len(changes) - 10} more)"
+        if len(changes) > 10
+        else ""
+    )
+    return "overrides: " + "; ".join(parts) + suffix
+
+
 def execute_backfill(
     plan: BackfillPlan,
     *,
@@ -279,6 +369,7 @@ def execute_backfill(
     write_run_fn: Any,
     existing_runs: list[dict],
     update_work_item_fn: Any | None = None,
+    preview_fn: Any | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Execute an approved backfill plan (or dry-run it).
@@ -290,6 +381,14 @@ def execute_backfill(
     writes an ``ops.pipeline_runs`` row; ``existing_runs`` are the
     current run rows for the lock check. Dry-run performs no writes
     at all (no run row, no Silver/Gold write, no work-item update).
+
+    ``preview_fn(read)`` is optional: when given it returns the
+    conflict preview for the batch (keys that would change an
+    already-accepted Silver row, with before/after values) and the
+    preview is included in the result and — on execution — its
+    before/after summary is recorded in the SUCCEEDED run row, so
+    an approved Yahoo override is auditable after the fact. Without
+    it the result carries ``conflict_preview: None``.
 
     On success the run is SUCCEEDED and, when ``plan.work_item_id``
     is set, the work item is COMPLETED. On any failure the run is
@@ -306,6 +405,7 @@ def execute_backfill(
             available_min=read.available_min,
             available_max=read.available_max,
         )
+        preview = preview_fn(read) if preview_fn is not None else None
         return {
             "replay_id": plan.replay_id,
             "mode": "dry_run",
@@ -316,6 +416,7 @@ def execute_backfill(
             "missing_slots": [s.isoformat() for s in coverage.missing_slots],
             "coverage_ok": coverage.ok,
             "out_of_range": coverage.out_of_range,
+            "conflict_preview": preview,
             "writes": [],
         }
     # --- execution: approval, lock, coverage, write, verify ---------
@@ -353,6 +454,12 @@ def execute_backfill(
                     "missing_slots": len(coverage.missing_slots),
                 },
             )
+        # Conflict preview (plan §9.2 step 3): computed from the same
+        # batch before any write, so the run record can carry the
+        # before/after values of every accepted row this backfill
+        # would change. Read-only; a missing preview_fn means no
+        # preview (unit tests without a Spark session).
+        preview = preview_fn(read) if preview_fn is not None else None
         silver = merge_silver_fn(
             read.batch,
             catalog,
@@ -380,6 +487,7 @@ def execute_backfill(
             "expected_count": coverage.expected_count,
             "missing_slots": missing,
             "coverage_ok": True,
+            "conflict_preview": preview,
             "silver": silver,
             "gold": gold,
             "writes": ["silver", "gold_fact", "gold_daily", "gold_ma"],
@@ -394,7 +502,8 @@ def execute_backfill(
                 rows_rejected=silver.get("quarantine", 0),
                 details=(
                     f"source={plan.source} incident={plan.incident_id} "
-                    f"missing_slots={len(missing)}"
+                    f"missing_slots={len(missing)} "
+                    f"{_override_summary(preview)}"
                 ),
             )
         )
