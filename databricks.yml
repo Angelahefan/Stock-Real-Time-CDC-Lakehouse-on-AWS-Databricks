@@ -26,6 +26,11 @@ targets:
     default: true
     workspace:
       host: ${workspace.host}
+      # Stable deployment root (Phase 7, DEP2): repeated
+      # `databricks bundle deploy -t dev` updates the same
+      # bundle-managed resources instead of creating new ones.
+      # This is the Databricks default path, made explicit.
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/asx_index/dev
     variables:
       env: dev
       catalog: asx_dev
