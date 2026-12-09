@@ -8,7 +8,12 @@ a zero.
 """
 
 from pyspark.sql.types import (
+    ArrayType,
+    BinaryType,
+    BooleanType,
+    DateType,
     DoubleType,
+    IntegerType,
     LongType,
     StringType,
     StructField,
@@ -32,3 +37,153 @@ OHLCV_SCHEMA = StructType(
 def get_schema() -> StructType:
     """Return the canonical OHLCV schema."""
     return OHLCV_SCHEMA
+
+
+# ---------------------------------------------------------------------------
+# Explicit writer schemas (Phase 5 audit, M1).
+#
+# ``spark.createDataFrame`` infers NullType for a column whose values
+# are all None in the batch (e.g. ``published_at`` is always None when
+# a gate decision is first written, ``volume`` is None for every bar
+# of an index, ``ma5``/``ma20`` are None during warm-up) and the
+# MERGE/INSERT against the typed Delta column then fails. Every
+# writer below passes one of these schemas (types, not just names)
+# so an all-None column keeps its declared type. Field order matches
+# the target table DDL in ``tables.ensure_tables`` / ``ops``.
+# ---------------------------------------------------------------------------
+
+PIPELINE_RUNS_SCHEMA = StructType(
+    [
+        StructField("run_id", StringType(), nullable=False),
+        StructField("attempt_id", StringType(), nullable=False),
+        StructField("pipeline", StringType(), nullable=False),
+        StructField("task", StringType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+        StructField("started_at", TimestampType(), nullable=False),
+        StructField("ended_at", TimestampType(), nullable=True),
+        StructField("rows_in", LongType(), nullable=True),
+        StructField("rows_out", LongType(), nullable=True),
+        StructField("rows_rejected", LongType(), nullable=True),
+        StructField("error_code", StringType(), nullable=True),
+        StructField("error_message", StringType(), nullable=True),
+    ]
+)
+
+GATE_RESULT_SCHEMA = StructType(
+    [
+        StructField("gate_id", StringType(), nullable=False),
+        StructField("consumer_name", StringType(), nullable=False),
+        StructField("source_version_start", LongType(), nullable=False),
+        StructField("source_version_end", LongType(), nullable=False),
+        StructField("candidate_id", StringType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+        StructField("evaluated_at", TimestampType(), nullable=False),
+        StructField("published_at", TimestampType(), nullable=True),
+    ]
+)
+
+QUARANTINE_SCHEMA = StructType(
+    [
+        StructField("quarantine_id", StringType(), nullable=False),
+        StructField("topic", StringType(), nullable=True),
+        StructField("partition", IntegerType(), nullable=True),
+        StructField("offset", LongType(), nullable=True),
+        StructField("raw_value", BinaryType(), nullable=True),
+        StructField("failed_rules", ArrayType(StringType()), nullable=True),
+        StructField("error_details", StringType(), nullable=True),
+        StructField("detected_at", TimestampType(), nullable=True),
+        StructField("status", StringType(), nullable=True),
+        StructField("reprocessed_at", TimestampType(), nullable=True),
+    ]
+)
+
+DQ_RESULTS_SCHEMA = StructType(
+    [
+        StructField("evaluation_id", StringType(), nullable=False),
+        StructField("run_id", StringType(), nullable=True),
+        StructField("dataset", StringType(), nullable=False),
+        StructField("rule_name", StringType(), nullable=False),
+        StructField("evaluated_rows", LongType(), nullable=False),
+        StructField("failed_rows", LongType(), nullable=False),
+        StructField("rejected_rows", LongType(), nullable=False),
+        StructField("evaluated_at", TimestampType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+    ]
+)
+
+WORK_ITEM_SCHEMA = StructType(
+    [
+        StructField("work_item_id", StringType(), nullable=False),
+        StructField("symbol", StringType(), nullable=False),
+        StructField("bar_ts", TimestampType(), nullable=False),
+        StructField("topic", StringType(), nullable=False),
+        StructField("partition", IntegerType(), nullable=False),
+        StructField("offset", LongType(), nullable=False),
+        StructField("detected_at", TimestampType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+        StructField("approved_by", StringType(), nullable=True),
+        StructField("replay_run_id", StringType(), nullable=True),
+        StructField("completed_at", TimestampType(), nullable=True),
+        StructField("error_details", StringType(), nullable=True),
+    ]
+)
+
+SILVER_WINNERS_SCHEMA = StructType(
+    [
+        StructField("symbol", StringType(), nullable=False),
+        StructField("bar_ts", TimestampType(), nullable=False),
+        StructField("open", DoubleType(), nullable=False),
+        StructField("high", DoubleType(), nullable=False),
+        StructField("low", DoubleType(), nullable=False),
+        StructField("close", DoubleType(), nullable=False),
+        StructField("volume", LongType(), nullable=True),
+        StructField("ingested_at", TimestampType(), nullable=True),
+        StructField("topic", StringType(), nullable=True),
+        StructField("partition", IntegerType(), nullable=True),
+        StructField("offset", LongType(), nullable=True),
+        StructField("kafka_timestamp", TimestampType(), nullable=True),
+        StructField("fingerprint", StringType(), nullable=True),
+        # Durable approved-Yahoo-override marker (Phase 5 audit H1):
+        # the replay id that wrote this row, or NULL for ordinary rows.
+        StructField("override_replay_id", StringType(), nullable=True),
+    ]
+)
+
+DAILY_CANDIDATE_SCHEMA = StructType(
+    [
+        StructField("symbol", StringType(), nullable=False),
+        StructField("trading_date", DateType(), nullable=False),
+        StructField("open", DoubleType(), nullable=False),
+        StructField("high", DoubleType(), nullable=False),
+        StructField("low", DoubleType(), nullable=False),
+        StructField("close", DoubleType(), nullable=False),
+        StructField("volume", LongType(), nullable=True),
+        StructField("volume_data_complete", BooleanType(), nullable=False),
+        StructField("bar_count", IntegerType(), nullable=False),
+    ]
+)
+
+FACT_CANDIDATE_SCHEMA = StructType(
+    [
+        StructField("symbol", StringType(), nullable=False),
+        StructField("bar_ts", TimestampType(), nullable=False),
+        StructField("open", DoubleType(), nullable=False),
+        StructField("high", DoubleType(), nullable=False),
+        StructField("low", DoubleType(), nullable=False),
+        StructField("close", DoubleType(), nullable=False),
+        StructField("volume", LongType(), nullable=True),
+        StructField("topic", StringType(), nullable=True),
+        StructField("partition", IntegerType(), nullable=True),
+        StructField("offset", LongType(), nullable=True),
+        StructField("fingerprint", StringType(), nullable=True),
+    ]
+)
+
+MA_CANDIDATE_SCHEMA = StructType(
+    [
+        StructField("symbol", StringType(), nullable=False),
+        StructField("bar_ts", TimestampType(), nullable=False),
+        StructField("ma5", DoubleType(), nullable=True),
+        StructField("ma20", DoubleType(), nullable=True),
+    ]
+)
