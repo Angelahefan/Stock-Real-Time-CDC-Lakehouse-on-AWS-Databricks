@@ -774,7 +774,10 @@ def test_gold_ma_consumer_has_a_job() -> None:
         / "asx_index.jobs.yml"
     ).read_text(encoding="utf-8")
     assert "gold_streaming_aggregates" in jobs
-    assert "notebook_path: /notebooks/gold_streaming_aggregates" in jobs
+    # Phase 7 (DEP2): notebook paths are bundle-relative, not absolute
+    # workspace paths (the old "/notebooks/..." form was wrong).
+    assert "notebook_path: notebooks/gold_streaming_aggregates" in jobs
+    assert "notebook_path: /notebooks/gold_streaming_aggregates" not in jobs
 
 
 # ---------------------------------------------------------------------------
