@@ -31,27 +31,45 @@ resources:
             notebook_path: /notebooks/gold_star_schema
             base_parameters:
               env: dev
+        # Phase 6 audit M1 (carried over from the Phase 1–4 audit):
+        # the gold_ma consumer had no job. It is an hourly CDF
+        # incremental batch (notebooks/gold_streaming_aggregates.py),
+        # not a stream, with its own independent gold_ma cursor.
+        - task_key: gold_streaming_aggregates
+          notebook_task:
+            notebook_path: /notebooks/gold_streaming_aggregates
+            base_parameters:
+              env: dev
     asx_monitoring:
       name: "[dev] asx_monitoring"
       # Dev-only schedule (Phase 6, M7): every 5 minutes during the
       # Sydney session, Mon–Fri, Australia/Sydney (DST-aware).
+      # Hours 10-15 (last run 15:55): the 16:00 run onwards would only
+      # record NOT_APPLICABLE after the 16:00 close, so the 11
+      # post-close runs/day are dropped (L6).
       # max_concurrent_runs 1 prevents overlapping check runs.
       max_concurrent_runs: 1
       schedule:
-        quartz_cron_expression: "0 0/5 10-16 * * MON-FRI"
+        quartz_cron_expression: "0 0/5 10-15 * * MON-FRI"
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
       tasks:
+        # Phase 6 audit M4 (partial): these are argparse CLIs, not
+        # notebooks, so they run as spark_python_task — matching the
+        # Phase 5 backfill job. (Compute/paths/bundle validation is
+        # Phase 7's work, not fixed here.)
         - task_key: freshness_checks
-          notebook_task:
-            notebook_path: /ops/freshness_checks
-            base_parameters:
-              env: dev
+          spark_python_task:
+            python_file: ops/freshness_checks.py
+            parameters:
+              - "--catalog"
+              - "asx_dev"
         - task_key: pipeline_integrity_checks
-          notebook_task:
-            notebook_path: /ops/pipeline_integrity_checks
-            base_parameters:
-              env: dev
+          spark_python_task:
+            python_file: ops/pipeline_integrity_checks.py
+            parameters:
+              - "--catalog"
+              - "asx_dev"
     asx_eod_reconciliation:
       name: "[dev] asx_eod_reconciliation"
       # Dev-only schedule (Phase 6, M7): 17:00 Sydney time, Mon–Fri —
@@ -65,11 +83,15 @@ resources:
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
       tasks:
+        # Phase 6 audit M4 (partial): an argparse CLI, not a notebook,
+        # so it runs as spark_python_task — matching the Phase 5
+        # backfill job. (Compute/paths/bundle validation is Phase 7.)
         - task_key: recon_eod
-          notebook_task:
-            notebook_path: /ops/recon_eod
-            base_parameters:
-              env: dev
+          spark_python_task:
+            python_file: ops/recon_eod.py
+            parameters:
+              - "--catalog"
+              - "asx_dev"
     asx_historical_backfill:
       name: "[dev] asx_historical_backfill"
       # No schedule: manual, dry-run-first, operator-approved only (Phase 5).
