@@ -187,3 +187,78 @@ MA_CANDIDATE_SCHEMA = StructType(
         StructField("ma20", DoubleType(), nullable=True),
     ]
 )
+
+
+# ---------------------------------------------------------------------------
+# Explicit writer schemas (Phase 6 monitoring, ADR-005 §6.9–6.12).
+#
+# Same rule as the Phase 5 audit M1 fix: every monitoring writer
+# passes one of these schemas so an all-None column (e.g. lag when
+# there is no data, missing_bar_ts on an OK session) keeps its
+# declared type instead of inferring NullType.
+# ---------------------------------------------------------------------------
+
+FRESHNESS_RESULT_SCHEMA = StructType(
+    [
+        StructField("check_id", StringType(), nullable=False),
+        StructField("dataset", StringType(), nullable=False),
+        StructField("checked_at", TimestampType(), nullable=False),
+        StructField("last_event_ts", TimestampType(), nullable=True),
+        StructField("last_ingested_at", TimestampType(), nullable=True),
+        StructField("lag_minutes", DoubleType(), nullable=True),
+        StructField("sla_minutes", IntegerType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+    ]
+)
+
+INTEGRITY_RESULT_SCHEMA = StructType(
+    [
+        StructField("check_id", StringType(), nullable=False),
+        StructField("dataset", StringType(), nullable=False),
+        StructField("topic", StringType(), nullable=True),
+        StructField("partition", IntegerType(), nullable=True),
+        StructField("expected_offsets", LongType(), nullable=True),
+        StructField("observed_offsets", LongType(), nullable=True),
+        StructField("missing_offsets", LongType(), nullable=True),
+        StructField("duplicate_business_keys", LongType(), nullable=True),
+        StructField("checked_at", TimestampType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+        StructField("details", StringType(), nullable=True),
+    ]
+)
+
+RECON_RESULT_SCHEMA = StructType(
+    [
+        StructField("recon_id", StringType(), nullable=False),
+        StructField("symbol", StringType(), nullable=False),
+        StructField("trading_date_sydney", DateType(), nullable=False),
+        StructField("session_type", StringType(), nullable=True),
+        StructField("expected_count", IntegerType(), nullable=False),
+        StructField("actual_distinct_count", IntegerType(), nullable=False),
+        StructField("missing_bar_ts", ArrayType(TimestampType()), nullable=False),
+        StructField(
+            "unexpected_bar_ts", ArrayType(TimestampType()), nullable=False
+        ),
+        StructField("replay_run_id", StringType(), nullable=True),
+        StructField("checked_at", TimestampType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+    ]
+)
+
+ALERT_SCHEMA = StructType(
+    [
+        StructField("alert_id", StringType(), nullable=False),
+        StructField("dedup_key", StringType(), nullable=False),
+        StructField("alert_type", StringType(), nullable=False),
+        StructField("severity", StringType(), nullable=False),
+        StructField("dataset", StringType(), nullable=True),
+        StructField("first_seen_at", TimestampType(), nullable=False),
+        StructField("last_seen_at", TimestampType(), nullable=False),
+        StructField("occurrence_count", LongType(), nullable=False),
+        StructField("status", StringType(), nullable=False),
+        StructField("run_id", StringType(), nullable=True),
+        StructField("source_check_id", StringType(), nullable=True),
+        StructField("message", StringType(), nullable=True),
+        StructField("details", StringType(), nullable=True),
+    ]
+)
