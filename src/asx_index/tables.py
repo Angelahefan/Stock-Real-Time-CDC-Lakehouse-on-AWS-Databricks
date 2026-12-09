@@ -35,11 +35,11 @@ Rules that govern this module (ADR-001–005, phase-3 plan §5–§6):
 
 from __future__ import annotations
 
-import hashlib
-import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
+from asx_index.dq import candidate_fingerprint, gate_candidate_id
 from asx_index.parse import BarRecord
 
 # ---------------------------------------------------------------------------
@@ -427,18 +427,9 @@ def historical_work_item_id(topic: str, partition: int, offset: int) -> str:
     return f"hwi:{topic}:{partition}:{offset}"
 
 
-def gate_candidate_id(
-    consumer: str, version_start: int, version_end: int, fingerprint: str
-) -> str:
-    """Deterministic gate id: consumer + CDF range + candidate fingerprint."""
-    raw = f"{consumer}:{version_start}:{version_end}:{fingerprint}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
-
-
-def candidate_fingerprint(rows: list[dict]) -> str:
-    """Deterministic fingerprint of a candidate's content (sorted keys)."""
-    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+# ``candidate_fingerprint`` / ``gate_candidate_id`` are defined in
+# ``asx_index.dq`` (Phase 4) and re-exported here so existing imports
+# (``asx_index.tables.gate_candidate_id``) keep working.
 
 
 __all__ = [
@@ -483,9 +474,10 @@ def ensure_tables(spark: object, catalog: str) -> None:
     Silver has CDF enabled (``delta.enableChangeDataFeed=true``) before
     any Gold consumer reads it. Ops tables are created by
     ``asx_index.ops.ensure_ops_tables`` (Phase 3 subset: watermarks +
-    historical_work_items).
+    historical_work_items) and ``asx_index.ops.ensure_dq_tables``
+    (Phase 4: quarantine, dq_results, dq_gate_results).
     """
-    from asx_index.ops import ensure_ops_tables
+    from asx_index.ops import ensure_dq_tables, ensure_ops_tables
 
     sql = spark.sql  # type: ignore[attr-defined]
     sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.bronze")
@@ -546,78 +538,110 @@ def ensure_tables(spark: object, catalog: str) -> None:
     ensure_ops_tables(spark, catalog)
 
 
-def merge_silver(batch_df: object, catalog: str) -> dict:
+    ensure_ops_tables(spark, catalog)
+    ensure_dq_tables(spark, catalog)
+
+
+def merge_silver(
+    batch_df: object,
+    catalog: str,
+    *,
+    batch_id: int | None = None,
+    run_id: str | None = None,
+    rules: Any | None = None,
+    approved_override: bool = False,
+) -> dict:
     """Idempotently MERGE one Bronze micro-batch into Silver.
 
     ``batch_df`` is the Bronze streaming batch (Kafka key/value/topic/
-    partition/offset/timestamp). Pure logic (parse, classify, dedup,
-    Last Arrival Wins) runs in Python; the winners are written with a
-    Delta MERGE on (symbol, bar_ts). Valid >24h bars become historical
-    work items; invalid payloads go to ``ops.quarantine`` (table created
-    IF NOT EXISTS here with the ADR-005 columns; Phase 4 owns the review
-    tooling). Returns a summary dict of counts.
+    partition/offset/timestamp). Shared parse + DQ evaluation
+    (``dq.evaluate_payload``) runs in Python; the winners are written
+    with a Delta MERGE on (symbol, bar_ts). Valid >24h bars become
+    historical work items; invalid payloads go to ``ops.quarantine``
+    and unresolved ADR-001 correction conflicts are quarantined for
+    review — never silently resolved. Per-rule metrics are written to
+    ``ops.dq_results`` with deterministic evaluation ids. If any record
+    fails a ``fail``-action rule, evidence is recorded first and then
+    :class:`asx_index.dq.DataQualityError` is raised (never swallowed).
+
+    ``batch_id`` (the foreachBatch id) and ``run_id`` make the DQ
+    evaluation ids deterministic; when omitted they fall back to the
+    batch's offset range. ``approved_override`` is the Phase 5
+    Historical Backfill approval flag, wired here so the Phase 4
+    quarantine-review tool can reprocess an approved record: a valid
+    >24h bar is then inserted into Silver (with the offset guard
+    bypassed via ``SilverCandidate.approved_override``) instead of
+    being routed to a work item again. It never bypasses DQ — the
+    same rules run either way. Returns a summary dict of counts.
 
     NOTE: no ``.withWatermark()`` and no ``.dropDuplicates()`` are used
     as Silver dedup — correctness comes from foreachBatch + deterministic
-    dedup + MERGE (phase-3 plan §5.2).
+    dedup + MERGE (phase-3 plan §5.2). Age is routing, never a DQ
+    failure: a valid >24h bar is never quarantined merely for age.
     """
 
-    from asx_index.ops import ensure_ops_tables
-    from asx_index.parse import parse_record
+    from asx_index.dq import (
+        ACTION_FAIL,
+        DISPOSITION_FAILED,
+        DISPOSITION_WARNED,
+        DataQualityError,
+        conflict_quarantine_record,
+        default_rules,
+        dq_result_rows,
+        evaluate_payload,
+        quarantine_bad_rows,
+        summarize_evaluations,
+    )
+    from asx_index.ops import ensure_dq_tables, ensure_ops_tables, write_dq_results
 
     spark = batch_df.sql_ctx.sparkSession  # type: ignore[attr-defined]
-    sql = spark.sql
     ensure_ops_tables(spark, catalog)
-    sql(
-        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.quarantine (
-            quarantine_id STRING NOT NULL, topic STRING, partition INT,
-            offset BIGINT, raw_value BINARY, failed_rules ARRAY<STRING>,
-            error_details STRING, detected_at TIMESTAMP,
-            status STRING, reprocessed_at TIMESTAMP
-        ) USING DELTA"""
-    )
+    ensure_dq_tables(spark, catalog)
     now = datetime.now(UTC)
     rows = batch_df.collect()  # type: ignore[attr-defined]
+    active_rules = tuple(rules) if rules is not None else default_rules()
+    dataset = f"{catalog}.silver.asx_index_5m"
+    batch_label = batch_id if batch_id is not None else "unknown"
     candidates: list[SilverCandidate] = []
-    quarantine_rows: list[dict] = []
+    quarantine_records: list = []
     pending_items: list[dict] = []
+    evaluations: list = []
+    failed_payloads: list = []
     counts = {
         "rows_in": len(rows),
         "valid": 0,
         "invalid": 0,
+        "warned": 0,
         "normal": 0,
         "automatic_late": 0,
         "historical_pending": 0,
+        "approved_backfill": 0,
     }
     for row in rows:
         value = bytes(row["value"]) if row["value"] is not None else b""
-        bar, bad = parse_record(
+        payload = evaluate_payload(
             value,
             topic=row["topic"],
             partition=row["partition"],
             offset=row["offset"],
             kafka_timestamp=row["timestamp"],
             expected_symbol="^AXJO",
+            rules=active_rules,
         )
-        if bad is not None:
+        evaluations.append(payload.record_evaluation)
+        if payload.quarantine is not None:
             counts["invalid"] += 1
-            quarantine_rows.append(
-                {
-                    "quarantine_id": bad.quarantine_id,
-                    "topic": bad.topic,
-                    "partition": bad.partition,
-                    "offset": bad.offset,
-                    "raw_value": bad.raw_value,
-                    "failed_rules": list(bad.rule_ids),
-                    "error_details": bad.error_details,
-                    "detected_at": now,
-                    "status": "NEW",
-                    "reprocessed_at": None,
-                }
-            )
+            quarantine_records.append(payload.quarantine)
+            if (
+                payload.record_evaluation.disposition == DISPOSITION_FAILED
+            ):
+                failed_payloads.append(payload)
             continue
         counts["valid"] += 1
-        assert bar is not None
+        if payload.record_evaluation.disposition == DISPOSITION_WARNED:
+            counts["warned"] += 1
+        assert payload.bar is not None
+        bar = payload.bar
         arrival = row["timestamp"] or now
         if arrival.tzinfo is None:
             arrival = arrival.replace(tzinfo=UTC)
@@ -636,6 +660,23 @@ def merge_silver(batch_df: object, catalog: str) -> dict:
             offset=row["offset"],
             kafka_timestamp=row["timestamp"],
         )
+        if (
+            classification.category == HISTORICAL_PENDING
+            and approved_override
+        ):
+            # Approved Historical Backfill (Phase 5 approval, wired in
+            # Phase 4): the bar lands in Silver instead of being
+            # routed to a work item again. DQ still ran above; the
+            # offset guard is bypassed only via the candidate flag.
+            counts["approved_backfill"] += 1
+            candidates.append(
+                replace(
+                    candidate,
+                    approved_override=True,
+                    replay_run_id=run_id,
+                )
+            )
+            continue
         if classification.category == HISTORICAL_PENDING:
             pending_items.append(
                 {
@@ -665,12 +706,49 @@ def merge_silver(batch_df: object, catalog: str) -> dict:
     accepted = _read_silver_accepted(spark, catalog, candidates)
     outcome = apply_silver_batch(candidates, accepted)
     winners = outcome.inserts + outcome.updates
+    # Unresolved correction conflicts are quarantined for review —
+    # never silently resolved by picking an offset.
+    for conflict in outcome.conflicts:
+        for candidate in conflict.candidates:
+            quarantine_records.append(
+                conflict_quarantine_record(
+                    symbol=candidate.symbol,
+                    bar_ts=candidate.bar_ts,
+                    open_=candidate.open,
+                    high=candidate.high,
+                    low=candidate.low,
+                    close=candidate.close,
+                    volume=candidate.volume,
+                    topic=candidate.topic,
+                    partition=candidate.partition,
+                    offset=candidate.offset,
+                    reason=conflict.reason,
+                    kafka_timestamp=candidate.kafka_timestamp,
+                )
+            )
     if winners:
         _merge_winners(spark, catalog, winners, now)
-    if quarantine_rows:
-        _merge_quarantine(spark, catalog, quarantine_rows)
+    if quarantine_records:
+        quarantine_bad_rows(
+            spark, catalog, quarantine_records, detected_at=now
+        )
     if pending_items:
         _merge_work_items(spark, catalog, pending_items)
+    # DQ metrics: one row per evaluated rule (PASS rows included),
+    # deterministic evaluation ids — a replay replaces, never adds.
+    result = summarize_evaluations(evaluations)
+    write_dq_results(
+        spark,
+        catalog,
+        dq_result_rows(
+            dataset=dataset,
+            batch_id=batch_label,
+            run_id=run_id,
+            rules=active_rules,
+            result=result,
+            evaluated_at=now,
+        ),
+    )
     counts.update(
         {
             "inserts": len(outcome.inserts),
@@ -679,8 +757,27 @@ def merge_silver(batch_df: object, catalog: str) -> dict:
             "stale": len(outcome.stale),
             "conflicts": len(outcome.conflicts),
             "work_items": len(pending_items),
+            "quarantine": len(quarantine_records),
+            "dq_failed": len(failed_payloads),
         }
     )
+    # Fail the batch only after all evidence is recorded — never
+    # report task success when a fail-action rule fired.
+    if failed_payloads:
+        failed_rules = sorted(
+            {
+                name
+                for payload in failed_payloads
+                for name in payload.record_evaluation.failed_for(ACTION_FAIL)
+            }
+        )
+        raise DataQualityError(
+            f"data-quality FAIL in Silver batch {batch_label}: "
+            f"{len(failed_payloads)} record(s) failed fail-action rules: "
+            f"{failed_rules}",
+            rule_names=tuple(failed_rules),
+            failed_rows=len(failed_payloads),
+        )
     return counts
 
 
@@ -766,20 +863,6 @@ def _merge_winners(
             USING silver_winners AS s
             ON t.symbol = s.symbol AND t.bar_ts = s.bar_ts
             WHEN MATCHED THEN UPDATE SET *
-            WHEN NOT MATCHED THEN INSERT *"""
-    )
-
-
-def _merge_quarantine(
-    spark: object, catalog: str, rows: list[dict]
-) -> None:
-    """MERGE quarantine records by quarantine_id (never overwrite raw)."""
-    df = spark.createDataFrame(rows)  # type: ignore[attr-defined]
-    df.createOrReplaceTempView("quarantine_batch")
-    spark.sql(  # type: ignore[attr-defined]
-        f"""MERGE INTO {catalog}.ops.quarantine AS t
-            USING quarantine_batch AS s
-            ON t.quarantine_id = s.quarantine_id
             WHEN NOT MATCHED THEN INSERT *"""
     )
 
@@ -876,27 +959,189 @@ def _read_cdf_range(
     )
 
 
-def _check_gate_or_raise(
-    rows: list[dict],
-    consumer: str,
-    *,
-    key_fields: tuple[str, ...] = ("symbol", "bar_ts"),
-    ohlc_fields: tuple[str, str, str, str] = ("open", "high", "low", "close"),
-) -> None:
-    """Minimal pre-publication gate (Phase 3): unique keys, valid OHLC.
+@dataclass
+class GoldCandidate:
+    """A prepared, not-yet-published Gold candidate (Phase 4, DQ6).
 
-    Phase 4 persists gate results to ``ops.dq_gate_results``; here a FAIL
-    raises and blocks the target write and cursor advance.
+    Prepare → gate → publish. The candidate carries the exact CDF
+    version range it was computed from, its content fingerprint, and
+    the gate decision; ``publish_gold_candidate`` refuses to write
+    unless the gate PASSED for exactly this candidate, and only then
+    marks the gate published and advances the cursor.
     """
-    from asx_index.dq import check_candidate_gate
 
-    result = check_candidate_gate(
-        rows, key_fields=key_fields, ohlc_fields=ohlc_fields
+    consumer: str
+    version_start: int  # first CDF version consumed (0 on bootstrap)
+    version_end: int  # current Silver version at prepare time
+    rows: list[dict]
+    fingerprint: str
+    decision: Any | None = None
+
+    @property
+    def gate_id(self) -> str | None:
+        return self.decision.gate_id if self.decision is not None else None
+
+    @property
+    def gate_status(self) -> str | None:
+        return self.decision.status if self.decision is not None else None
+
+
+def prepare_gold_candidate(
+    spark: object,
+    catalog: str,
+    consumer: str,
+    version_start: int,
+    version_end: int,
+    rows: list[dict],
+    *,
+    bars: Any | None = None,
+) -> GoldCandidate:
+    """Evaluate a Gold candidate against the version-bound gate (DQ6).
+
+    Fingerprints the candidate rows, evaluates
+    ``dq.evaluate_gold_gate`` for exactly this CDF range, and persists
+    the decision to ``ops.dq_gate_results`` (``published_at`` NULL).
+    Does NOT write the target table and does NOT advance the cursor —
+    that is ``publish_gold_candidate``'s job, and only on PASS.
+
+    ``bars`` is the Silver evidence the gate's consistency checks
+    need: a flat ``BarRecord`` list for ``gold_fact``/``gold_ma``, or
+    a ``(symbol, trading_date) -> bars`` dict for ``gold_daily``
+    (flattened here). A missing evidence input for a non-empty daily
+    or MA candidate is a gate ERROR, never a silent pass.
+    """
+    from asx_index.dq import evaluate_gold_gate
+    from asx_index.ops import write_gate_result
+
+    fingerprint = candidate_fingerprint(rows)
+    if isinstance(bars, dict):
+        silver_bars = [b for group in bars.values() for b in group]
+    else:
+        silver_bars = bars
+    decision = evaluate_gold_gate(
+        consumer,
+        version_start,
+        version_end,
+        rows,
+        silver_bars=silver_bars,
     )
-    if not result.passed:
-        raise ValueError(
-            f"DQ gate FAIL for {consumer}: {'; '.join(result.failed_checks)}"
+    write_gate_result(spark, catalog, decision)
+    return GoldCandidate(
+        consumer=consumer,
+        version_start=version_start,
+        version_end=version_end,
+        rows=rows,
+        fingerprint=fingerprint,
+        decision=decision,
+    )
+
+
+def publish_gold_candidate(
+    spark: object,
+    catalog: str,
+    candidate: GoldCandidate,
+    write_fn: Any,
+    *,
+    run_id: str | None = None,
+) -> None:
+    """Publish a gated Gold candidate, then mark and advance (DQ6).
+
+    ``write_fn`` is a zero-arg callable performing the target MERGE.
+    Raises :class:`asx_index.dq.DataQualityError` (via
+    ``require_gate_pass``) when the gate is FAIL or ERROR — the target
+    write and the cursor advance are both blocked. The gate decision
+    is also re-bound to the candidate rows here: a PASS decision for
+    a different candidate (different fingerprint) can never authorize
+    this publish. On success the gate row gets ``published_at`` and
+    the consumer cursor advances to ``candidate.version_end``.
+    """
+    from asx_index.dq import DataQualityError, require_gate_pass
+    from asx_index.ops import mark_gate_published
+
+    if candidate.decision is None:
+        raise DataQualityError(
+            f"gold candidate for {candidate.consumer} was never gated"
         )
+    if candidate_fingerprint(candidate.rows) != candidate.decision.candidate_id:
+        raise DataQualityError(
+            f"gate decision {candidate.decision.gate_id} does not match "
+            f"the candidate rows for {candidate.consumer} "
+            f"versions {candidate.version_start}..{candidate.version_end}: "
+            "an old PASS cannot authorize a new candidate"
+        )
+    require_gate_pass(candidate.decision)
+    write_fn()
+    assert candidate.gate_id is not None
+    mark_gate_published(spark, catalog, candidate.gate_id, datetime.now(UTC))
+    advance_cdf_cursor(
+        spark, candidate.consumer, candidate.version_end, run_id, catalog
+    )
+
+
+def gold_candidate_rows(
+    spark: object, catalog: str, consumer: str, version_start: int, version_end: int
+) -> tuple[list[dict], Any | None]:
+    """Build the gate candidate rows for one consumer over a CDF range.
+
+    Shared by the ``ops/dq_gate.py`` entrypoint; the ``apply_gold_*``
+    consumers build their candidates inline with the same construction
+    (same CDF range, same recomputation helpers). ``version_start`` is
+    the first CDF version consumed (0 = bootstrap from the full Silver
+    table). Returns ``(rows, bars)`` where ``bars`` is the Silver
+    evidence the gate's consistency checks need (``None`` for
+    ``gold_fact``; a ``(symbol, date) -> bars`` dict for ``gold_daily``;
+    the full bar history for ``gold_ma``).
+    """
+    from asx_index.parse import SYDNEY_TZ
+
+    if consumer == "gold_fact":
+        if version_start == 0:
+            rows = spark.sql(  # type: ignore[attr-defined]
+                f"SELECT * FROM {catalog}.silver.asx_index_5m"
+            ).collect()
+            return [dict(r.asDict()) for r in rows], None
+        cdf = _read_cdf_range(spark, catalog, version_start, version_end)
+        changes = cdf.filter(
+            "_change_type IN ('insert', 'update_postimage')"
+        ).collect()
+        return [dict(r.asDict()) for r in changes], None
+    if consumer == "gold_daily":
+        if version_start == 0:
+            dates = spark.sql(  # type: ignore[attr-defined]
+                f"""SELECT DISTINCT symbol,
+                    CAST(bar_ts AT TIME ZONE 'Australia/Sydney' AS DATE)
+                      AS trading_date
+                    FROM {catalog}.silver.asx_index_5m"""
+            ).collect()
+            affected = {(r["symbol"], r["trading_date"]) for r in dates}
+        else:
+            cdf = _read_cdf_range(spark, catalog, version_start, version_end)
+            changed = cdf.filter(
+                "_change_type IN ('insert', 'update_postimage')"
+            ).collect()
+            affected = {
+                (r["symbol"], r["bar_ts"].astimezone(SYDNEY_TZ).date())
+                for r in changed
+            }
+        daily_rows, bars_by_date = _compute_daily_rows(
+            spark, catalog, affected
+        )
+        return daily_rows, bars_by_date
+    if consumer == "gold_ma":
+        if version_start == 0:
+            all_rows = spark.sql(  # type: ignore[attr-defined]
+                f"SELECT DISTINCT bar_ts FROM {catalog}.silver.asx_index_5m"
+            ).collect()
+            changed_ts = {r["bar_ts"] for r in all_rows}
+        else:
+            cdf = _read_cdf_range(spark, catalog, version_start, version_end)
+            changed = cdf.filter(
+                "_change_type IN ('insert', 'update_postimage')"
+            ).collect()
+            changed_ts = {r["bar_ts"] for r in changed}
+        ma_rows, bars = _compute_ma_rows(spark, catalog, changed_ts)
+        return ma_rows, bars
+    raise ValueError(f"unknown Gold consumer: {consumer!r}")
 
 
 def apply_gold_fact(
@@ -907,7 +1152,9 @@ def apply_gold_fact(
     Bootstrap (no cursor): full snapshot MERGE of Silver, then set the
     cursor to the current Silver version. Otherwise process the bounded
     CDF range (cursor+1 .. current version); re-running the same range
-    is safe (idempotent MERGE). Returns a summary dict.
+    is safe (idempotent MERGE). The candidate is gated (DQ6) before
+    publish; FAIL/ERROR blocks the write and the cursor advance.
+    Returns a summary dict.
     """
     cursor = get_cdf_cursor(spark, "gold_fact", catalog)
     current = _silver_current_version(spark, catalog)
@@ -915,23 +1162,55 @@ def apply_gold_fact(
         rows = spark.sql(  # type: ignore[attr-defined]
             f"SELECT * FROM {catalog}.silver.asx_index_5m"
         ).collect()
-        _check_gate_or_raise([dict(r.asDict()) for r in rows], "gold_fact")
-        _merge_fact_snapshot(spark, catalog, rows)
-        advance_cdf_cursor(spark, "gold_fact", current, run_id, catalog)
-        return {"consumer": "gold_fact", "mode": "bootstrap", "version": current}
+        candidate = prepare_gold_candidate(
+            spark,
+            catalog,
+            "gold_fact",
+            0,
+            current,
+            [dict(r.asDict()) for r in rows],
+        )
+        publish_gold_candidate(
+            spark,
+            catalog,
+            candidate,
+            lambda: _merge_fact_snapshot(spark, catalog, candidate.rows),
+            run_id=run_id,
+        )
+        return {
+            "consumer": "gold_fact",
+            "mode": "bootstrap",
+            "version": current,
+            "gate_id": candidate.gate_id,
+            "gate_status": candidate.gate_status,
+        }
     if cursor >= current:
         return {"consumer": "gold_fact", "mode": "up_to_date", "version": current}
     cdf = _read_cdf_range(spark, catalog, cursor + 1, current)
     changes = cdf.filter("_change_type IN ('insert', 'update_postimage')").collect()
-    _check_gate_or_raise([dict(r.asDict()) for r in changes], "gold_fact")
-    _merge_fact_snapshot(spark, catalog, changes)
-    advance_cdf_cursor(spark, "gold_fact", current, run_id, catalog)
+    candidate = prepare_gold_candidate(
+        spark,
+        catalog,
+        "gold_fact",
+        cursor + 1,
+        current,
+        [dict(r.asDict()) for r in changes],
+    )
+    publish_gold_candidate(
+        spark,
+        catalog,
+        candidate,
+        lambda: _merge_fact_snapshot(spark, catalog, candidate.rows),
+        run_id=run_id,
+    )
     return {
         "consumer": "gold_fact",
         "mode": "incremental",
         "from_version": cursor + 1,
         "to_version": current,
         "rows": len(changes),
+        "gate_id": candidate.gate_id,
+        "gate_status": candidate.gate_status,
     }
 
 
@@ -1015,27 +1294,46 @@ def apply_gold_daily(
         advance_cdf_cursor(spark, "gold_daily", current, run_id, catalog)
         return {"consumer": "gold_daily", "mode": "no_affected_dates",
                 "version": current}
-    daily_rows = _compute_daily_rows(spark, catalog, affected)
-    _check_gate_or_raise(
-        daily_rows, "gold_daily", key_fields=("symbol", "trading_date")
+    daily_rows, bars_by_date = _compute_daily_rows(spark, catalog, affected)
+    candidate = prepare_gold_candidate(
+        spark,
+        catalog,
+        "gold_daily",
+        0 if cursor is None else cursor + 1,
+        current,
+        daily_rows,
+        bars=bars_by_date,
     )
-    _merge_daily_rows(spark, catalog, daily_rows)
-    advance_cdf_cursor(spark, "gold_daily", current, run_id, catalog)
+    publish_gold_candidate(
+        spark,
+        catalog,
+        candidate,
+        lambda: _merge_daily_rows(spark, catalog, candidate.rows),
+        run_id=run_id,
+    )
     return {
         "consumer": "gold_daily",
         "mode": "bootstrap" if cursor is None else "incremental",
         "to_version": current,
         "dates": sorted(f"{s}:{d}" for s, d in affected),
+        "gate_id": candidate.gate_id,
+        "gate_status": candidate.gate_status,
     }
 
 
 def _compute_daily_rows(
     spark: object, catalog: str, affected: set[tuple[str, date]]
-) -> list[dict]:
-    """Recompute each affected (symbol, trading_date) from full Silver."""
+) -> tuple[list[dict], dict[tuple[str, date], list[BarRecord]]]:
+    """Recompute each affected (symbol, trading_date) from full Silver.
+
+    Returns ``(daily_rows, bars_by_date)``: the daily aggregates plus
+    the full Silver bars behind each date, which the DQ6 gate uses
+    for the daily-consistency check.
+    """
     from asx_index.parse import BarRecord
 
     rows_out: list[dict] = []
+    bars_by_date: dict[tuple[str, date], list[BarRecord]] = {}
     for symbol, trading_date in sorted(affected):
         rows = spark.sql(  # type: ignore[attr-defined]
             f"""SELECT symbol, bar_ts, open, high, low, close, volume
@@ -1058,6 +1356,7 @@ def _compute_daily_rows(
             )
             for r in rows
         ]
+        bars_by_date[(symbol, trading_date)] = bars
         agg = compute_daily_aggregate(symbol, trading_date, bars)
         if agg is None:
             continue
@@ -1074,7 +1373,7 @@ def _compute_daily_rows(
                 "bar_count": agg.bar_count,
             }
         )
-    return rows_out
+    return rows_out, bars_by_date
 
 
 def _merge_daily_rows(
@@ -1127,29 +1426,42 @@ def apply_gold_ma(
     if not changed_ts:
         advance_cdf_cursor(spark, "gold_ma", current, run_id, catalog)
         return {"consumer": "gold_ma", "mode": "no_changes", "version": current}
-    ma_rows = _compute_ma_rows(spark, catalog, changed_ts)
-    _check_gate_or_raise(
-        [
-            {"symbol": r.symbol, "bar_ts": r.bar_ts, "ma5": r.ma5, "ma20": r.ma20}
-            for r in ma_rows
-        ],
+    ma_rows, bars = _compute_ma_rows(spark, catalog, changed_ts)
+    candidate = prepare_gold_candidate(
+        spark,
+        catalog,
         "gold_ma",
-        ohlc_fields=(),
+        0 if cursor is None else cursor + 1,
+        current,
+        ma_rows,
+        bars=bars,
     )
-    _merge_ma_rows(spark, catalog, ma_rows)
-    advance_cdf_cursor(spark, "gold_ma", current, run_id, catalog)
+    publish_gold_candidate(
+        spark,
+        catalog,
+        candidate,
+        lambda: _merge_ma_rows(spark, catalog, candidate.rows),
+        run_id=run_id,
+    )
     return {
         "consumer": "gold_ma",
         "mode": "bootstrap" if cursor is None else "incremental",
         "to_version": current,
         "changed_bars": len(changed_ts),
+        "gate_id": candidate.gate_id,
+        "gate_status": candidate.gate_status,
     }
 
 
 def _compute_ma_rows(
     spark: object, catalog: str, changed_ts: set[datetime]
-) -> list[MaRow]:
-    """Recompute MA rows affected by the changed bars (shared function)."""
+) -> tuple[list[dict], list[BarRecord]]:
+    """Recompute MA rows affected by the changed bars (shared function).
+
+    Returns ``(ma_rows, bars)``: the candidate MA rows as plain dicts
+    plus the full Silver bar history behind them, which the DQ6 gate
+    uses for the MA-consistency check.
+    """
     from asx_index.parse import BarRecord
 
     all_rows = spark.sql(  # type: ignore[attr-defined]
@@ -1173,17 +1485,35 @@ def _compute_ma_rows(
     for ts in sorted(changed_ts):
         for row in recompute_ma_after_change(bars, ts):
             affected[(row.symbol, row.bar_ts)] = row
-    return [affected[key] for key in sorted(affected)]
+    ma_rows = [
+        {
+            "symbol": row.symbol,
+            "bar_ts": row.bar_ts,
+            "ma5": row.ma5,
+            "ma20": row.ma20,
+        }
+        for row in (affected[key] for key in sorted(affected))
+    ]
+    return ma_rows, bars
 
 
 def _merge_ma_rows(
-    spark: object, catalog: str, ma_rows: list[MaRow]
+    spark: object, catalog: str, ma_rows: list[dict] | list[MaRow]
 ) -> None:
-    """MERGE pre-computed, gate-checked MA rows into Gold."""
+    """MERGE pre-computed, gate-checked MA rows into Gold.
+
+    Accepts plain dicts (the gated candidate) or ``MaRow`` objects.
+    """
     if not ma_rows:
         return
     data = [
-        (row.symbol, row.bar_ts, row.ma5, row.ma20) for row in ma_rows
+        (
+            row["symbol"] if isinstance(row, dict) else row.symbol,
+            row["bar_ts"] if isinstance(row, dict) else row.bar_ts,
+            row["ma5"] if isinstance(row, dict) else row.ma5,
+            row["ma20"] if isinstance(row, dict) else row.ma20,
+        )
+        for row in ma_rows
     ]
     df = spark.createDataFrame(  # type: ignore[attr-defined]
         data, schema=["symbol", "bar_ts", "ma5", "ma20"]
