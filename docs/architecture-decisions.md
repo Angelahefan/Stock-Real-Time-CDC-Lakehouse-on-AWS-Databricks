@@ -123,6 +123,9 @@ Implement **one reusable function** in shared transformation code, invoked both 
 | `integrity_results` | `check_id` | Phase 6 | `MERGE` per check execution |
 | `reconciliation_results` | `recon_id` | Phase 6 | `MERGE` per session/check attempt |
 | `alerts` | `alert_id` | Phase 6 | `MERGE` alert lifecycle and occurrence count |
+| `monitoring_metrics` | `metric_id` | Phase 6 | `MERGE` per (metric, check minute); persisted lateness/backlog aggregation |
+
+**Amendment 2026-12-09 (Phase 6 audit M1, approved by Angela):** `ops.monitoring_metrics` is an addition to the original Ops inventory. The Phase 6 plan §3 required architecture review before adding a permanent Ops table; this table was added by the audit fix so the lateness/backlog numbers behind the alerts are persisted and queryable instead of computed and discarded (see §6.13).
 
 **Architecture update required:** `historical_work_items` and `reconciliation_results` are additions to the original Ops inventory. Add them to `docs/architecture.md` before implementing their tables. Other fields below refine existing conceptual contracts.
 
@@ -284,6 +287,19 @@ Implement **one reusable function** in shared transformation code, invoked both 
 
 **Write rule:** `MERGE` by alert lifecycle ID; use a deterministic occurrence/check ID so retrying an alert evaluation does **not** increment `occurrence_count` twice. Proposed notification dedup window is 24 hours, independent of the 24-hour late-data processing window.
 
+### 6.13 `ops.monitoring_metrics` (Phase 6; added by Phase 6 audit fix M1, approved 2026-12-09)
+
+| Column | Type | Required | Meaning |
+|---|---|---|---|
+| `metric_id` | STRING | Yes | Stable ID per (metric, check minute) |
+| `metric_name` | STRING | Yes | `arrival_normal`, `arrival_late_auto`, `arrival_historical_pending`, `arrival_duplicate_noop`, `arrival_correction_accepted`, `arrival_correction_conflict`, `delay_p50_minutes`, `delay_p95_minutes`, `delay_p99_minutes`, `delay_sample_count`, `backlog_open`, `backlog_oldest_pending_age_minutes` |
+| `metric_value` | DOUBLE | No | NULL for percentile metrics with no sample yet |
+| `checked_at` | TIMESTAMP | Yes | UTC evaluation time |
+| `run_id` | STRING | No | Monitoring aggregation run |
+| `details` | STRING | No | Sample/window description, e.g. sample count for percentiles |
+
+**Write rule:** `MERGE` by `metric_id`; one row per (metric, check minute). Values are replaced on re-evaluation, never incremented, so a retried aggregation lands in the same state. The table persists the lateness/backlog aggregation that `evaluate_alerts` consumes, so the numbers behind an alert are queryable after the fact. It does not replace `ops.freshness_results`, `ops.integrity_results` or `ops.alerts`; it records the operational metrics of plan §4.4 that have no other approved home.
+
 ## 7. Cross-phase creation and dependency order
 
 | Phase | Creates | Consumes / coordinates |
@@ -293,7 +309,7 @@ Implement **one reusable function** in shared transformation code, invoked both 
 | **3 Transformation** | `ops.watermarks`, `ops.historical_work_items`; Silver/Gold business tables | Last Arrival Wins, independent CDF cursors, shared MA recomputation |
 | **4 Data Quality** | `ops.quarantine`, `ops.dq_results`, `ops.dq_gate_results` | Invalid vs late distinction, candidate gate |
 | **5 Error Handling** | `ops.pipeline_runs`, backfill/recovery tools | Manual pause/replay/verify/resume, idempotent correction |
-| **6 Monitoring** | `ops.freshness_results`, `ops.integrity_results`, `ops.reconciliation_results`, `ops.alerts` | Backlog, CDF progress, EOD, alerts |
+| **6 Monitoring** | `ops.freshness_results`, `ops.integrity_results`, `ops.reconciliation_results`, `ops.alerts`, `ops.monitoring_metrics` | Backlog, CDF progress, EOD, alerts |
 | **7 Deployment** | Bundle-managed dev Jobs and CI/CD | Deploy backfill definition but **never auto-execute real replay** |
 
 ## 8. Minimum cross-phase integration tests
