@@ -34,6 +34,7 @@ from asx_index.recovery import (
     execute_backfill,
     expected_session_slots,
     plan_restore,
+    preview_backfill_conflicts,
     recover_gold_consumer,
     validate_cdf_range,
     validate_checkpoint_recovery,
@@ -44,6 +45,7 @@ from asx_index.tables import (
     RESOLUTION_UPDATE,
     SilverCandidate,
     apply_silver_batch,
+    build_silver_batch,
     dedup_candidates,
     merge_silver,
     resolve_against_accepted,
@@ -240,7 +242,12 @@ def _payload(bar_ts: datetime, *, close: float = 9100.0) -> bytes:
 
 
 def _candidate(
-    bar_ts: datetime, *, close: float = 9100.0, offset: int = 0, **kw
+    bar_ts: datetime,
+    *,
+    close: float = 9100.0,
+    offset: int = 0,
+    topic: str = "asx_index_5m",
+    **kw,
 ) -> SilverCandidate:
     return SilverCandidate(
         symbol="^AXJO",
@@ -250,7 +257,7 @@ def _candidate(
         low=9090.0,
         close=close,
         volume=None,
-        topic="asx_index_5m",
+        topic=topic,
         partition=0,
         offset=offset,
         kafka_timestamp=bar_ts,
@@ -592,7 +599,10 @@ def test_replay_candidate_requires_approved_override() -> None:
     replay = _candidate(START, close=9101.0, offset=100, ingestion_mode="replay")
     # Larger offset, but a replay without approval is STALE.
     assert resolve_against_accepted(replay, accepted) == RESOLUTION_STALE
-    # With the approved override it wins.
+    # An approved Kafka/Bronze replay still needs a newer offset —
+    # the approval bypasses AGE ROUTING only, not the offset guard
+    # (audit H1). Only an approved Yahoo override row may supersede
+    # Kafka-offset precedence.
     approved = _candidate(
         START,
         close=9101.0,
@@ -601,6 +611,17 @@ def test_replay_candidate_requires_approved_override() -> None:
         approved_override=True,
     )
     assert resolve_against_accepted(approved, accepted) == RESOLUTION_UPDATE
+    yahoo = _candidate(
+        START,
+        close=9101.0,
+        topic="yahoo",
+        offset=-1,
+        ingestion_mode="replay",
+        approved_override=True,
+        replay_run_id="INC-1",
+        override_replay_id="INC-1",
+    )
+    assert resolve_against_accepted(yahoo, accepted) == RESOLUTION_UPDATE
     # Control: a normal candidate with a larger offset wins.
     normal = _candidate(START, close=9101.0, offset=100)
     assert resolve_against_accepted(normal, accepted) == RESOLUTION_UPDATE
@@ -922,3 +943,248 @@ def test_plan_restore_affected_consumers_and_rollback() -> None:
         incident_id="INC-3",
     )
     assert bronze_plan.affected_consumers == ("silver_events",)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 audit H1: approved_override bypasses AGE ROUTING only; only a
+# Yahoo-override row may supersede Kafka-offset precedence, and its
+# durable marker (override_replay_id) protects the correction from a
+# later Kafka/Bronze replay.
+# ---------------------------------------------------------------------------
+
+
+def _corrected_accepted() -> SilverCandidate:
+    """The Silver row after an approved Yahoo correction landed."""
+    return _candidate(
+        START,
+        close=9110.0,
+        topic="yahoo",
+        offset=-1,
+        approved_override=True,
+        replay_run_id="INC-1",
+        override_replay_id="INC-1",
+    )
+
+
+def test_bronze_backfill_over_corrected_key_does_not_regress() -> None:
+    """An approved Bronze backfill over a Yahoo-corrected key is STALE.
+
+    The accepted row carries the durable override marker, so neither
+    an approved Bronze replay (any offset) nor an unapproved newer
+    Kafka record can silently overwrite the correction.
+    """
+    accepted = _corrected_accepted()
+    accepted_by_key = {("^AXJO", START): accepted}
+    bronze_backfill = _candidate(
+        START,
+        close=9101.0,
+        offset=200,
+        approved_override=True,
+        replay_run_id="INC-2",
+    )
+    assert resolve_against_accepted(bronze_backfill, accepted) == RESOLUTION_STALE
+    assert apply_silver_batch([bronze_backfill], accepted_by_key).stale == [
+        bronze_backfill
+    ]
+    # Plain offset ordering cannot beat the marker either.
+    newer_kafka = _candidate(START, close=9101.0, offset=999)
+    assert resolve_against_accepted(newer_kafka, accepted) == RESOLUTION_STALE
+
+
+def test_yahoo_then_bronze_sequence_keeps_yahoo_correction() -> None:
+    """Yahoo correction lands, then a Bronze replay cannot undo it."""
+    yahoo = _candidate(
+        START,
+        close=9110.0,
+        topic="yahoo",
+        offset=-1,
+        approved_override=True,
+        replay_run_id="INC-1",
+        override_replay_id="INC-1",
+    )
+    # Step 1: no accepted row — the Yahoo override inserts.
+    first = apply_silver_batch([yahoo], {})
+    assert first.inserts == [yahoo]
+    assert first.updates == [] and first.stale == []
+    # Step 2: the persisted row now carries the marker; a later
+    # Bronze replay of the same key (stale values, newer offset)
+    # must not regress it — even when approved.
+    accepted = _corrected_accepted()
+    bronze_replay = _candidate(
+        START,
+        close=9101.0,
+        offset=200,
+        ingestion_mode="replay",
+        approved_override=True,
+        replay_run_id="INC-2",
+    )
+    second = apply_silver_batch([bronze_replay], {("^AXJO", START): accepted})
+    assert second.stale == [bronze_replay]
+    assert not second.updates and not second.inserts
+    # Step 3: only a NEWER approved Yahoo override may supersede it.
+    yahoo2 = _candidate(
+        START,
+        close=9111.0,
+        topic="yahoo",
+        offset=-1,
+        approved_override=True,
+        replay_run_id="INC-3",
+        override_replay_id="INC-3",
+    )
+    assert resolve_against_accepted(yahoo2, accepted) == RESOLUTION_UPDATE
+
+
+def test_build_silver_batch_marks_yahoo_override_only() -> None:
+    """The durable marker is set on Yahoo-override rows only."""
+    yahoo_row = {
+        "value": _payload(START, close=9110.0),
+        "topic": "yahoo",
+        "partition": 0,
+        "offset": -1,
+        "timestamp": START + timedelta(minutes=5),
+    }
+    kafka_row = {
+        "value": _payload(START, close=9101.0),
+        "topic": "asx_index_5m",
+        "partition": 0,
+        "offset": 200,
+        "timestamp": START + timedelta(minutes=5),
+    }
+    built = build_silver_batch(
+        [yahoo_row, kafka_row], approved_override=True, run_id="INC-1"
+    )
+    assert len(built.candidates) == 2
+    yahoo_candidate = next(
+        c for c in built.candidates if c.topic == "yahoo"
+    )
+    kafka_candidate = next(
+        c for c in built.candidates if c.topic == "asx_index_5m"
+    )
+    assert yahoo_candidate.override_replay_id == "INC-1"
+    assert yahoo_candidate.is_yahoo_override is True
+    assert kafka_candidate.override_replay_id is None
+    assert kafka_candidate.is_yahoo_override is False
+    # The audit marker is independent of the in-memory audit id.
+    assert kafka_candidate.replay_run_id == "INC-1"
+
+
+def test_preview_backfill_conflicts_lists_would_change_keys() -> None:
+    """The dry-run preview lists would-change keys with before/after.
+
+    One distinct key per outcome — same-key candidates are deduped
+    first, so a shared key cannot exercise all four outcomes.
+    """
+    t5 = START + timedelta(minutes=5)
+    t10 = START + timedelta(minutes=10)
+    t15 = START + timedelta(minutes=15)
+    accepted = {
+        ("^AXJO", START): _candidate(START, close=9101.0, offset=41),
+        ("^AXJO", t10): _candidate(t10, close=9101.0, offset=41),
+        ("^AXJO", t15): _candidate(t15, close=9101.0, offset=50),
+    }
+    update = _candidate(START, close=9110.0, offset=100)
+    insert = _candidate(t5, close=9102.0, offset=101)
+    noop = _candidate(t10, close=9101.0, offset=41)
+    stale = _candidate(t15, close=9100.0, offset=10)
+    preview = preview_backfill_conflicts(
+        [update, insert, noop, stale], accepted
+    )
+    assert preview["would_change_count"] == 1
+    assert preview["insert_count"] == 1
+    assert preview["noop_count"] == 1
+    assert preview["stale_count"] == 1
+    assert preview["conflict_count"] == 0
+    change = preview["would_change"][0]
+    assert change["symbol"] == "^AXJO"
+    assert change["before"]["close"] == 9101.0
+    assert change["after"]["close"] == 9110.0
+    assert change["before"]["offset"] == 41
+    assert change["after"]["offset"] == 100
+
+
+def test_execute_backfill_dry_run_includes_conflict_preview() -> None:
+    """Dry-run returns the conflict preview and writes nothing."""
+    plan = build_backfill_plan(
+        source="yahoo", symbol="^AXJO", start=START, end=END, incident_id=None
+    )
+    preview = {
+        "would_change": [
+            {
+                "symbol": "^AXJO",
+                "bar_ts": START.isoformat(),
+                "resolution": "update",
+                "before": {"close": 9101.0, "offset": 41},
+                "after": {"close": 9110.0, "offset": -1, "topic": "yahoo"},
+            }
+        ],
+        "would_change_count": 1,
+        "insert_count": 0,
+        "noop_count": 0,
+        "stale_count": 0,
+        "conflict_count": 0,
+        "conflicts": [],
+    }
+    writes: list = []
+    out = execute_backfill(
+        plan,
+        catalog="asx_dev",
+        read_source=lambda p: _source_read([START]),
+        merge_silver_fn=lambda *a, **kw: {"inserts": 1},
+        apply_gold_fn=lambda c: {"gate_status": "PASS"},
+        write_run_fn=writes.append,
+        existing_runs=[],
+        preview_fn=lambda read: preview,
+    )
+    assert out["mode"] == "dry_run"
+    assert out["conflict_preview"] == preview
+    assert out["writes"] == []
+    assert writes == []
+
+
+def test_execute_backfill_execute_records_override_before_after() -> None:
+    """The SUCCEEDED run row records the override's before/after."""
+    plan = _approved_plan()
+    writes: list = []
+    preview = {
+        "would_change": [
+            {
+                "symbol": "^AXJO",
+                "bar_ts": START.isoformat(),
+                "resolution": "update",
+                "before": {
+                    "close": 9101.0,
+                    "offset": 41,
+                    "topic": "asx_index_5m",
+                },
+                "after": {
+                    "close": 9110.0,
+                    "offset": -1,
+                    "topic": "yahoo",
+                },
+            }
+        ],
+        "would_change_count": 1,
+        "insert_count": 0,
+        "noop_count": 0,
+        "stale_count": 0,
+        "conflict_count": 0,
+        "conflicts": [],
+    }
+    out = execute_backfill(
+        plan,
+        catalog="asx_dev",
+        read_source=lambda p: _source_read([START]),
+        merge_silver_fn=lambda batch, catalog, **kw: {
+            "inserts": 0,
+            "updates": 1,
+            "quarantine": 0,
+        },
+        apply_gold_fn=lambda c: {"gate_status": "PASS"},
+        write_run_fn=writes.append,
+        existing_runs=[],
+        preview_fn=lambda read: preview,
+    )
+    assert out["conflict_preview"] == preview
+    assert writes[-1]["status"] == "SUCCEEDED"
+    assert "close 9101.0->9110.0" in writes[-1]["details"]
+    assert "source yahoo" in writes[-1]["details"]
