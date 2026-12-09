@@ -39,10 +39,16 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 - [ ] Run Bronze → Silver → Gold on Databricks (Bronze verified 2026-12-09: Run All succeeded, `SELECT COUNT(*)` = 0 as expected after close; Silver/Gold runs pending)
 - [ ] Confirm the 30-minute source-lag allowance with Angela (post-close grace 30 min is approved; source-lag allowance is separate)
 
-## Phase 4 — Data quality (not started)
+## Phase 4 — Data quality (code done, Databricks run pending)
 
-- [ ] Full DQ rule engine (`ops.dq_gate_results`)
-- [ ] Quarantine tables and review flow
+- [x] Full DQ rule engine in `src/asx_index/dq.py` (DQ2): `Rule(name, condition, action)` with quarantine/warn/fail actions, `DataQualityError`, per-record evaluation returning valid/warned/quarantined/failed sets plus deterministic metrics; hard validation (malformed JSON, missing business key, unparseable `bar_ts`) can never become a valid Silver row
+- [x] Quarantine per `ops.quarantine` contract (DQ3): deterministic `quarantine_id`, raw Kafka provenance, failed rules; valid records older than 24h are NOT quarantined for age — they stay in the historical-work-item flow
+- [x] `ops.dq_results` writer with deterministic evaluation ids (DQ4), integrated into the shared Silver path (`merge_silver`); conflicts quarantined, `fail`-action rules raise only after evidence is recorded
+- [x] Dataset-level checks (DQ5): Silver/Gold uniqueness on `(symbol, bar_ts)`, daily uniqueness, daily OHLC consistency, MA5/MA20 consistency including correction ranges
+- [x] Version-bound Gold publication gate (DQ6): `ops/dq_gate.py` entrypoint, `ops.dq_gate_results` bound to exact Silver CDF version ranges; prepare → gate → publish; FAIL/ERROR blocks the target write, the `published_at` mark and the cursor advance; an old PASS cannot authorize a new candidate (fingerprint re-checked at publish)
+- [x] Quarantine review (DQ7): `ops/quarantine_review.py` revalidates through the shared parse/DQ/Silver path with audited status transitions; approved Historical Backfill reuses the same rules without age-only rejection
+- [x] Tests (DQ8): 173 unit tests passed, 1 skipped (was 124 passed, 2 skipped); ruff clean; opt-in Databricks integration test `tests/integration/test_data_quality_on_databricks.py` (skipped here, runs on Databricks with `ASX_DATABRICKS_DQ_INTEGRATION=1`)
+- [ ] Run Silver → Gold with DQ on Databricks (gate rows, quarantine and `dq_results` writes still unverified on real Delta; Spark writers are written but unexecuted there)
 
 ## Phase 5 — Error handling (not started)
 
