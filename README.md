@@ -14,17 +14,25 @@ Bronze / Silver / Gold). Development environment only — no production target.
   `ops` created on S3 (`s3://databricks-stock-stream/asx_dev/`, region
   `ap-southeast-2`).
 - **Phase 1 — done:** project skeleton (folders, config, schema, interface
-  stubs, tests). Local checks pass: `pytest` 48 passed / 3 skipped, `ruff`
+  stubs, tests). Local checks pass: `pytest` 124 passed / 2 skipped, `ruff`
   clean. `databricks bundle validate -t dev` is still blocked (no
   Databricks CLI / workspace access here).
-- **Phase 2 — implemented locally, not yet pushed:** ingestion
-  (`src/ingestion/intraday_index_ingest.py`) fetches real `^AXJO` 5-minute
-  bars via `yfinance` and publishes deterministic JSON to Kafka topic
-  `asx_index_5m` (key `symbol|bar_ts`, UTC ISO bar start). Live dry-run
-  verified against Yahoo (53 bars on 2026-12-08). Live Kafka round-trip is
-  **blocked**: no broker is reachable at `localhost:9092` on the dev VM
-  (see `tests/integration/test_ingestion_kafka.py`, opt-in with
-  `ASX_KAFKA_INTEGRATION=1`).
+- **Phase 2 — done:** ingestion (`src/ingestion/intraday_index_ingest.py`)
+  fetches real `^AXJO` 5-minute bars via `yfinance` and publishes
+  deterministic JSON to Kafka topic `asx_index_5m` (key `symbol|bar_ts`,
+  UTC ISO bar start). Broker is Aiven for Apache Kafka (free tier),
+  SASL_SSL/PLAIN; the Databricks secret holds the password, never the code.
+  Live run 2026-12-09 published 41 real bars to Aiven, acked=41, failed=0,
+  verified by consuming the topic back.
+- **Phase 3 — code done, Databricks run in progress:** transformation
+  (parse/validate, late-arrival routing, Last Arrival Wins dedup, Silver
+  `foreachBatch` MERGE, Gold fact/daily/MA5/MA20 via CDF cursors) is
+  implemented and pushed. Bronze Databricks fixes landed 2026-12-09
+  (repo-root import for Git-folder runs, `available_now` default for
+  ad-hoc runs with jobs pinning `continuous`, shaded JAAS login module,
+  Aiven CA PEM truststore). Silver/Gold runs on Databricks still pending;
+  first live end-to-end trace (Yahoo → Aiven → Bronze → Silver → Gold)
+  awaits a market-hours producer run.
 
 ## Ingestion (Phase 2)
 
