@@ -196,3 +196,176 @@ def test_bar_record_from_candidate_keeps_sydney_date() -> None:
     assert isinstance(bar, BarRecord)
     # 23:00 UTC Dec 7 = 10:00 Sydney Dec 8.
     assert bar.trading_date == date(2026, 12, 8)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 (DQ7): age is routing, never a DQ failure; approved backfill
+# reuses the same rules; conflicts are quarantined, stale replays are
+# not DQ failures.
+# ---------------------------------------------------------------------------
+
+
+def test_old_valid_bar_is_not_quarantined_by_dq() -> None:
+    """A valid bar older than 24h passes the DQ engine cleanly — the
+    engine never sees the arrival time, so age alone cannot fail it.
+    Routing to a work item happens in the Silver path, not in DQ."""
+    import json
+
+    from asx_index.dq import DISPOSITION_VALID, evaluate_payload
+
+    payload = json.dumps(
+        {
+            "symbol": "^AXJO",
+            "bar_ts": "2026-12-04T23:00:00Z",
+            "open": 8500.0,
+            "high": 8510.0,
+            "low": 8495.0,
+            "close": 8505.0,
+            "volume": 100,
+        }
+    ).encode("utf-8")
+    evaluated = evaluate_payload(payload, topic="asx_index_5m", partition=0, offset=1)
+    assert evaluated.bar is not None
+    assert evaluated.quarantine is None
+    assert evaluated.record_evaluation.disposition == DISPOSITION_VALID
+
+
+def test_approved_backfill_reuses_rules_without_age_rejection() -> None:
+    """An approved Historical Backfill goes through the same parse +
+    DQ + Silver path: the old bar revalidates as reprocessable (not
+    quarantined for age), and the approved candidate updates Silver
+    through the shared MERGE logic."""
+    import json
+
+    from asx_index.dq import candidate_from_bar, revalidate_quarantine_record
+
+    payload = json.dumps(
+        {
+            "symbol": "^AXJO",
+            "bar_ts": "2026-12-04T23:00:00Z",
+            "open": 8500.0,
+            "high": 8510.0,
+            "low": 8495.0,
+            "close": 8505.0,
+            "volume": 100,
+        }
+    ).encode("utf-8")
+    arrival = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    result = revalidate_quarantine_record(
+        payload,
+        topic="asx_index_5m",
+        partition=0,
+        offset=1,
+        kafka_timestamp=arrival,
+        approved_override=True,
+        replay_run_id="rb-2026-12-08-001",
+    )
+    assert result.disposition == "reprocessable"
+    assert result.bar is not None
+    candidate = candidate_from_bar(
+        result.bar,
+        topic="asx_index_5m",
+        partition=0,
+        offset=1,
+        kafka_timestamp=arrival,
+        approved_override=True,
+        replay_run_id="rb-2026-12-08-001",
+    )
+    old_bar_ts = datetime(2026, 12, 4, 23, 0, tzinfo=UTC)
+    accepted = {
+        ("^AXJO", old_bar_ts): SilverCandidate(
+            symbol="^AXJO",
+            bar_ts=old_bar_ts,
+            open=8500.0,
+            high=8510.0,
+            low=8495.0,
+            close=8500.0,
+            volume=100,
+            topic="asx_index_5m",
+            partition=0,
+            offset=50,
+        )
+    }
+    outcome = apply_silver_batch([candidate], accepted)
+    assert len(outcome.updates) == 1
+    assert not outcome.conflicts
+
+
+def test_cross_partition_conflict_is_quarantined_not_resolved() -> None:
+    """Same key, changed values, different partitions: no winner is
+    picked — the conflict is recorded for review (Phase 4 writes it
+    to ops.quarantine via conflict_quarantine_record)."""
+    from asx_index.dq import conflict_quarantine_record
+
+    first = _candidate(offset=10, close=8505.0)
+    other_partition = SilverCandidate(
+        symbol="^AXJO",
+        bar_ts=BAR_TS,
+        open=8500.0,
+        high=8510.0,
+        low=8495.0,
+        close=8510.0,
+        volume=100,
+        topic="asx_index_5m",
+        partition=1,
+        offset=3,
+    )
+    outcome = apply_silver_batch([first, other_partition], {})
+    assert len(outcome.conflicts) == 1
+    assert not outcome.inserts and not outcome.updates
+    record = conflict_quarantine_record(
+        symbol=first.symbol,
+        bar_ts=first.bar_ts,
+        open_=first.open,
+        high=first.high,
+        low=first.low,
+        close=first.close,
+        volume=first.volume,
+        topic=first.topic,
+        partition=first.partition,
+        offset=first.offset,
+        reason=outcome.conflicts[0].reason,
+    )
+    assert "correction_precedence" in record.rule_ids
+    # Deterministic: the same conflict always yields the same id.
+    again = conflict_quarantine_record(
+        symbol=first.symbol,
+        bar_ts=first.bar_ts,
+        open_=first.open,
+        high=first.high,
+        low=first.low,
+        close=first.close,
+        volume=first.volume,
+        topic=first.topic,
+        partition=first.partition,
+        offset=first.offset,
+        reason=outcome.conflicts[0].reason,
+    )
+    assert again.quarantine_id == record.quarantine_id
+
+
+def test_stale_replay_is_not_a_dq_failure() -> None:
+    """A stale replay (older offset, changed values) is valid data —
+    DQ passes it and the Silver resolution marks it stale. It is
+    never quarantined and never raises."""
+    import json
+
+    from asx_index.dq import DISPOSITION_VALID, evaluate_payload
+
+    payload = json.dumps(
+        {
+            "symbol": "^AXJO",
+            "bar_ts": "2026-12-07T23:00:00Z",
+            "open": 8500.0,
+            "high": 8510.0,
+            "low": 8495.0,
+            "close": 8505.0,
+            "volume": 100,
+        }
+    ).encode("utf-8")
+    evaluated = evaluate_payload(payload, topic="asx_index_5m", partition=0, offset=10)
+    assert evaluated.record_evaluation.disposition == DISPOSITION_VALID
+    accepted = {("^AXJO", BAR_TS): _candidate(offset=50, close=8510.0)}
+    outcome = apply_silver_batch([_candidate(offset=10, close=8505.0)], accepted)
+    assert len(outcome.stale) == 1
+    assert not outcome.conflicts
