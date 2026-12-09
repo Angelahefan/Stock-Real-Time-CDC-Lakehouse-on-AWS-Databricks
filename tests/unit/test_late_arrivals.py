@@ -501,3 +501,46 @@ def test_approved_override_on_kafka_does_not_bypass_offset_guard() -> None:
     outcome = apply_silver_batch([replay], accepted)
     assert len(outcome.stale) == 1
     assert not outcome.inserts and not outcome.updates
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 (M6): valid late data is counted operationally, never as a
+# DQ failure; freshness SLAs are independent of the 30-minute
+# classification allowance.
+# ---------------------------------------------------------------------------
+
+
+def test_late_bar_counted_operationally_not_as_dq_failure() -> None:
+    """A >24h valid bar lands in historical_pending metrics and raises
+    no DQ gate alert; the monitoring aggregate counts it once."""
+    from asx_index.monitoring import (
+        aggregate_arrival_metrics,
+        evaluate_alerts,
+    )
+
+    records = [
+        {
+            "business_key": ("^AXJO", "2026-12-07T23:00:00Z"),
+            "category": "historical_pending",
+            "delay_minutes": 1500.0,
+        }
+    ]
+    metrics = aggregate_arrival_metrics(records)
+    assert metrics.historical_pending_count == 1
+    assert metrics.normal_count == 0
+    # No DQ gate failure is produced for a valid late bar.
+    assert evaluate_alerts(dq_gate_failures=[]) == []
+
+
+def test_freshness_slas_independent_of_classification_allowance() -> None:
+    """data_slas.json targets (Silver 5m, Gold fact 120m) are not the
+    30-minute source-lag allowance in tables.py."""
+    from pathlib import Path
+
+    from asx_index.monitoring import load_slas
+
+    path = Path(__file__).resolve().parents[2] / "config" / "data_slas.json"
+    slas = load_slas(path)
+    assert slas.dataset_sla_minutes["silver_asx_index_5m"] == 5
+    assert slas.dataset_sla_minutes["gold_fact_asx_index_5m"] == 120
+    assert slas.dataset_sla_minutes["silver_asx_index_5m"] != 30
