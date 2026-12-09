@@ -311,8 +311,12 @@ def write_pipeline_run(spark: Any, catalog: str, row: dict[str, Any]) -> None:
 
     Updates the state of one attempt only; distinct attempts are
     never merged into one row, so failure history is preserved.
+    Explicit ``PIPELINE_RUNS_SCHEMA`` (audit M1): ``ended_at``,
+    ``error_code`` and ``error_message`` are usually all None.
     """
-    df = spark.createDataFrame([row])  # type: ignore[attr-defined]
+    from asx_index.schema import PIPELINE_RUNS_SCHEMA
+
+    df = spark.createDataFrame([row], schema=PIPELINE_RUNS_SCHEMA)  # type: ignore[attr-defined]
     df.createOrReplaceTempView("pipeline_run_batch")
     spark.sql(  # type: ignore[attr-defined]
         f"""MERGE INTO {catalog}.ops.pipeline_runs AS t
@@ -494,11 +498,15 @@ def write_quarantine_rows(spark: Any, catalog: str, rows: list[dict]) -> None:
 
     ``WHEN NOT MATCHED THEN INSERT`` only: a retry never overwrites the
     original raw payload or review history. Transient concurrent-write
-    conflicts are retried (5 total attempts, Phase 5).
+    conflicts are retried (5 total attempts, Phase 5). Explicit
+    ``QUARANTINE_SCHEMA`` (audit M1): ``reprocessed_at`` is always
+    None on first write.
     """
+    from asx_index.schema import QUARANTINE_SCHEMA
+
     if not rows:
         return
-    df = spark.createDataFrame(rows)  # type: ignore[attr-defined]
+    df = spark.createDataFrame(rows, schema=QUARANTINE_SCHEMA)  # type: ignore[attr-defined]
     df.createOrReplaceTempView("quarantine_batch")
     spark.sql(  # type: ignore[attr-defined]
         f"""MERGE INTO {catalog}.ops.quarantine AS t
@@ -514,11 +522,14 @@ def write_dq_results(spark: Any, catalog: str, rows: list[dict]) -> None:
 
     A replay replaces the metrics for the same evaluation instead of
     double-counting (ADR-005 §6.6). Transient concurrent-write
-    conflicts are retried (5 total attempts, Phase 5).
+    conflicts are retried (5 total attempts, Phase 5). Explicit
+    ``DQ_RESULTS_SCHEMA`` (audit M1): ``run_id`` is usually None.
     """
+    from asx_index.schema import DQ_RESULTS_SCHEMA
+
     if not rows:
         return
-    df = spark.createDataFrame(rows)  # type: ignore[attr-defined]
+    df = spark.createDataFrame(rows, schema=DQ_RESULTS_SCHEMA)  # type: ignore[attr-defined]
     df.createOrReplaceTempView("dq_results_batch")
     spark.sql(  # type: ignore[attr-defined]
         f"""MERGE INTO {catalog}.ops.dq_results AS t
@@ -538,8 +549,12 @@ def write_gate_result(spark: Any, catalog: str, decision: Any) -> None:
     and a re-write never clobbers an already-set ``published_at``.
     The ADR gate table has no ``run_id`` column; run context lives in
     the caller's run record (Phase 5 ``ops.pipeline_runs``).
+    Explicit ``GATE_RESULT_SCHEMA`` (audit M1): ``published_at`` is
+    always None on this write.
     """
     from datetime import UTC, datetime
+
+    from asx_index.schema import GATE_RESULT_SCHEMA
 
     evaluated = decision.evaluated_at
     if evaluated is None:
@@ -556,7 +571,8 @@ def write_gate_result(spark: Any, catalog: str, decision: Any) -> None:
                 "evaluated_at": evaluated,
                 "published_at": None,
             }
-        ]
+        ],
+        schema=GATE_RESULT_SCHEMA,
     )
     df.createOrReplaceTempView("dq_gate_batch")
     spark.sql(  # type: ignore[attr-defined]
