@@ -4,10 +4,12 @@
 #
 # Broker address and credentials (Aiven for Apache Kafka, free tier):
 # the bootstrap address must be reachable from the Databricks workspace.
-# Pass it via the kafka_bootstrap_servers widget. The Phase 2 local-dev
-# default localhost:9092 does NOT apply on Databricks — a broker on
-# Angela's laptop is not reachable from the workspace without network
-# exposure. Do not hardcode a bootstrap address or any credential here.
+# The widget defaults below point at the Aiven dev broker; override them
+# via the widgets for any other broker. The Phase 2 local-dev default
+# localhost:9092 does NOT apply on Databricks — a broker on Angela's
+# laptop is not reachable from the workspace without network exposure.
+# Never hardcode a credential here: the SASL password comes only from
+# the secret scope.
 #
 # SASL (Aiven): set the kafka_sasl_username widget to the Aiven service
 # user (e.g. avnadmin). The password is NEVER a widget value: it is read
@@ -27,8 +29,18 @@ from pathlib import Path
 spark = globals().get("spark")
 dbutils = globals().get("dbutils")
 
-# Repo checkout root is the working directory for DAB/Git-folder jobs.
-sys.path.insert(0, str(Path.cwd() / "src"))
+# Resolve the repo root: DAB jobs run with the repo root as the working
+# directory, but an ad-hoc run from a Databricks Git folder runs with the
+# notebook's own directory (notebooks/) as cwd. Walk up from cwd to the
+# ancestor that holds src/asx_index so imports work in both cases.
+def _repo_root() -> Path:
+    for candidate in (Path.cwd(), *Path.cwd().parents):
+        if (candidate / "src" / "asx_index").is_dir():
+            return candidate
+    return Path.cwd()
+
+
+sys.path.insert(0, str(_repo_root() / "src"))
 
 # COMMAND ----------
 
@@ -41,8 +53,8 @@ dbutils.widgets.text("env", "dev")
 dbutils.widgets.text("mode", "continuous")
 dbutils.widgets.text("catalog", "asx_dev")
 dbutils.widgets.text("kafka_topic", "asx_index_5m")
-dbutils.widgets.text("kafka_bootstrap_servers", "")
-dbutils.widgets.text("kafka_sasl_username", "")
+dbutils.widgets.text("kafka_bootstrap_servers", "kafka-stock-toangelamail-2b09.g.aivencloud.com:22753")
+dbutils.widgets.text("kafka_sasl_username", "avnadmin")
 dbutils.widgets.text("kafka_secret_scope", "asx-kafka")
 dbutils.widgets.text("kafka_secret_password_key", "sasl-password")
 
