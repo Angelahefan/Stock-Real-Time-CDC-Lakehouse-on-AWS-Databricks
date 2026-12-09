@@ -1,4 +1,11 @@
-pytest
-ruff
-pyspark
+# Dev / test dependencies, pinned to the versions tested locally
+# (Phase 7, DEP2 — closes Phase 1–4 audit L7 for this file).
+pytest==9.2.0
+ruff==0.17.6
+pyspark==4.3.0
+pyyaml==6.0.4
+# delta-spark is intentionally UNPINNED: it is not installed in the
+# local venv (Databricks runtimes ship their own Delta Lake), so no
+# locally tested version exists to pin. Pin it only after CI has
+# installed and run against a specific version.
 delta-spark
