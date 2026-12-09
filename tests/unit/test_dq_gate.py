@@ -18,6 +18,8 @@ import pytest
 from asx_index.dq import DataQualityError
 from asx_index.tables import (
     GoldCandidate,
+    apply_gold_fact,
+    gold_candidate_rows,
     prepare_gold_candidate,
     publish_gold_candidate,
 )
@@ -30,6 +32,9 @@ class _FakeRow(dict):
         if isinstance(key, int):
             return list(self.values())[key]
         return super().__getitem__(key)
+
+    def asDict(self):
+        return dict(self)
 
 
 class _FakeQueryResult:
@@ -49,14 +54,46 @@ class _FakeDF:
         self._spark.views[name] = self._rows
 
 
+class _FakeReader:
+    """Mimics spark.read.format().option().table() for CDF reads."""
+
+    def __init__(self, spark):
+        self._spark = spark
+
+    def format(self, _name):
+        return self
+
+    def option(self, _key, _value):
+        return self
+
+    def table(self, _name):
+        return _FakeCDF(self._spark)
+
+
+class _FakeCDF:
+    def __init__(self, spark):
+        self._spark = spark
+
+    def filter(self, _expr):
+        return self
+
+    def collect(self):
+        return self._spark.cdf_rows
+
+
 class FakeSpark:
     """Minimal Spark stand-in: records SQL, answers cursor/version."""
 
-    def __init__(self, cursor=None, silver_version=10):
+    def __init__(self, cursor=None, silver_version=10, cdf_rows=None):
         self.statements: list[str] = []
         self.views: dict[str, list] = {}
         self.cursor = cursor
         self.silver_version = silver_version
+        self.cdf_rows = cdf_rows or []
+
+    @property
+    def read(self):
+        return _FakeReader(self)
 
     def createDataFrame(self, rows, schema=None):
         return _FakeDF(self, list(rows))
@@ -211,3 +248,81 @@ def test_gate_ids_are_bound_to_the_exact_version_range() -> None:
     assert early.decision is not None and late.decision is not None
     assert early.decision.version_start == 0
     assert late.decision.version_start == 6
+
+
+# ---------------------------------------------------------------------------
+# H2 (audit fix): one bar corrected twice in a single Gold window must
+# not stall the fact consumer — the CDF changes are deduped by
+# (symbol, bar_ts), keeping the latest postimage by _commit_version.
+# ---------------------------------------------------------------------------
+
+
+def _cdf_rows() -> list:
+    """Two postimages for one key (corrected twice) + one other bar."""
+    base = {
+        "symbol": "^AXJO",
+        "open": 8500.0,
+        "high": 8510.0,
+        "low": 8495.0,
+        "volume": 123456,
+        "topic": "asx_index_5m",
+        "partition": 0,
+        "offset": 7,
+        "fingerprint": "fp",
+        "_change_type": "update_postimage",
+    }
+    return [
+        _FakeRow(
+            {
+                **base,
+                "bar_ts": datetime(2026, 12, 7, 23, 0, tzinfo=UTC),
+                "close": 8505.0,
+                "_commit_version": 7,
+            }
+        ),
+        _FakeRow(
+            {
+                **base,
+                "bar_ts": datetime(2026, 12, 7, 23, 0, tzinfo=UTC),
+                "close": 8507.0,
+                "offset": 9,
+                "_commit_version": 9,
+            }
+        ),
+        _FakeRow(
+            {
+                **base,
+                "bar_ts": datetime(2026, 12, 7, 23, 5, tzinfo=UTC),
+                "close": 8505.0,
+                "offset": 8,
+                "_commit_version": 8,
+                "_change_type": "insert",
+            }
+        ),
+    ]
+
+
+def test_gold_candidate_rows_dedupes_double_postimage() -> None:
+    spark = FakeSpark(cursor=5, silver_version=10, cdf_rows=_cdf_rows())
+    rows, bars = gold_candidate_rows(spark, "asx_dev", "gold_fact", 6, 10)
+    assert bars is None
+    assert len(rows) == 2  # one row per business key, not three
+    by_ts = {r["bar_ts"]: r for r in rows}
+    # The kept row is the latest postimage (highest _commit_version).
+    assert by_ts[datetime(2026, 12, 7, 23, 0, tzinfo=UTC)]["close"] == 8507.0
+    assert by_ts[datetime(2026, 12, 7, 23, 5, tzinfo=UTC)]["close"] == 8505.0
+
+
+def test_apply_gold_fact_dedupes_and_gate_passes() -> None:
+    spark = FakeSpark(cursor=5, silver_version=10, cdf_rows=_cdf_rows())
+    summary = apply_gold_fact(spark, "asx_dev")
+    assert summary["mode"] == "incremental"
+    assert summary["rows"] == 2
+    # Without the dedup the gate FAILs gold_fact_unique_key and the
+    # cursor never advances; with it the gate passes and publishes.
+    assert summary["gate_status"] == "PASS"
+    fact_rows = spark.views["fact_candidate"]
+    by_ts = {r[1]: r for r in fact_rows}  # tuples: (symbol, bar_ts, ..., close, ...)
+    assert by_ts[datetime(2026, 12, 7, 23, 0, tzinfo=UTC)][5] == 8507.0
+    assert spark.has("MERGE INTO asx_dev.gold.fact_asx_index_5m")
+    assert spark.has("MERGE INTO asx_dev.ops.watermarks")
