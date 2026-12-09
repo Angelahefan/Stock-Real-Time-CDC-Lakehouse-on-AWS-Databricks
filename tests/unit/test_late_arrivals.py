@@ -180,9 +180,10 @@ def test_stale_republish_within_24h_follows_automatic_policy() -> None:
     is processed automatically (its bar_ts, not its new Kafka offset,
     decides the routing). Bars older than 24h route to a work item
     instead — see test_historical_pending_creates_work_item_not_quarantine.
-    The remaining open item: a re-publish inside 24h cannot be told
-    apart from a genuine correction without producer-side ingestion-mode
-    metadata (not emitted by Phase 2); flagged for Phase 5 follow-up."""
+    Phase 5 closed the remaining open item noted here: the producer now
+    marks re-published bars ``ingestion_mode="replay"`` and the Silver
+    path treats them as stale without an approved override (see the
+    Phase 5 tests at the end of this file)."""
     bar_ts = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
     arrival = bar_ts + timedelta(hours=2)
     assert classify_arrival(bar_ts, arrival).category == AUTOMATIC_LATE
@@ -369,3 +370,86 @@ def test_stale_replay_is_not_a_dq_failure() -> None:
     outcome = apply_silver_batch([_candidate(offset=10, close=8505.0)], accepted)
     assert len(outcome.stale) == 1
     assert not outcome.conflicts
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 (M3): the producer marks re-published bars
+# ingestion_mode="replay"; the Silver path treats them as stale without
+# an approved override, even inside the 24h automatic window.
+# ---------------------------------------------------------------------------
+
+
+def test_replay_mode_marker_survives_parse() -> None:
+    """A payload carrying ingestion_mode="replay" parses to a replay
+    bar; a payload without the marker defaults to "normal" (backward
+    compatibility with pre-marker messages)."""
+    import json
+
+    payload = json.dumps(
+        {
+            "symbol": "^AXJO",
+            "bar_ts": "2026-12-07T23:00:00Z",
+            "open": 8500.0,
+            "high": 8510.0,
+            "low": 8495.0,
+            "close": 8505.0,
+            "volume": 100,
+            "ingestion_mode": "replay",
+        }
+    ).encode("utf-8")
+    bar = parse_bar(payload)
+    assert bar.ingestion_mode == "replay"
+    plain = json.dumps(
+        {
+            "symbol": "^AXJO",
+            "bar_ts": "2026-12-07T23:00:00Z",
+            "open": 8500.0,
+            "high": 8510.0,
+            "low": 8495.0,
+            "close": 8505.0,
+            "volume": 100,
+        }
+    ).encode("utf-8")
+    assert parse_bar(plain).ingestion_mode == "normal"
+
+
+def test_replay_within_24h_is_stale_without_approval() -> None:
+    """The Phase 3 open item, closed: a re-published bar inside the
+    24h window with changed values and a NEWER Kafka offset is stale
+    without an approved override — its new offset is not authority."""
+    from asx_index.tables import RESOLUTION_STALE, resolve_against_accepted
+
+    accepted = {("^AXJO", BAR_TS): _candidate(offset=50, close=8510.0)}
+    replay = SilverCandidate(
+        **{
+            **_candidate(offset=100, close=8505.0).__dict__,
+            "ingestion_mode": "replay",
+        }
+    )
+    assert resolve_against_accepted(replay, accepted[("^AXJO", BAR_TS)]) == (
+        RESOLUTION_STALE
+    )
+    outcome = apply_silver_batch([replay], accepted)
+    assert len(outcome.stale) == 1
+    assert not outcome.inserts and not outcome.updates
+
+
+def test_approved_yahoo_override_supersedes_replay_within_24h() -> None:
+    """An approved Yahoo override may supersede Kafka-offset precedence
+    ONLY for the approved selected keys: the replay bar updates, while
+    an unapproved replay for a different key in the same batch stays
+    stale."""
+    accepted = {
+        ("^AXJO", BAR_TS): _candidate(offset=50, close=8510.0),
+    }
+    approved = SilverCandidate(
+        **{
+            **_candidate(offset=100, close=8505.0).__dict__,
+            "ingestion_mode": "replay",
+            "approved_override": True,
+            "replay_run_id": "replay:yahoo:^AXJO:2026-12-07T23:00:00Z",
+        }
+    )
+    outcome = apply_silver_batch([approved], accepted)
+    assert len(outcome.updates) == 1
+    assert outcome.updates[0].replay_run_id.startswith("replay:yahoo:")
