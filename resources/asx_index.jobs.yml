@@ -50,12 +50,24 @@ resources:
     asx_historical_backfill:
       name: "[dev] asx_historical_backfill"
       # No schedule: manual, dry-run-first, operator-approved only (Phase 5).
+      # A spark_python_task because ops/backfill_replay.py is an argparse
+      # CLI, not a notebook. Run from the Jobs UI with "Run now" and
+      # override the parameters per incident: --start/--end (UTC) and
+      # --incident-id are required; the task defaults to --dry-run and
+      # refuses to write without --execute. Pause Silver and affected
+      # Gold writers before executing (Bronze keeps running).
       tasks:
         - task_key: backfill_replay
-          notebook_task:
-            notebook_path: /ops/backfill_replay
-            base_parameters:
-              env: dev
+          spark_python_task:
+            python_file: ops/backfill_replay.py
+            parameters:
+              - "--source"
+              - "bronze"
+              - "--start"
+              - "2026-12-01T00:00:00Z"
+              - "--end"
+              - "2026-12-02T00:00:00Z"
+              - "--dry-run"
     asx_integration_test:
       name: "[dev] asx_integration_test"
       tasks:
