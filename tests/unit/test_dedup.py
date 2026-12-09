@@ -120,12 +120,37 @@ def test_resolve_cross_partition_changed_is_conflict() -> None:
     assert resolve_against_accepted(incoming, accepted) == RESOLUTION_CONFLICT
 
 
-def test_resolve_approved_override_updates_despite_older_offset() -> None:
+def test_resolve_approved_yahoo_override_updates_despite_older_offset() -> None:
+    """Approved Yahoo override beats a newer accepted Kafka offset.
+
+    Offset-guard bypass is reserved for Yahoo-override rows (topic
+    "yahoo", sentinel offset -1) within an approved replay — audit
+    H1. A plain approved Kafka replay with an older offset is STALE.
+    """
     accepted = _candidate(close=8510.0, offset=12)
-    incoming = _candidate(
+    yahoo = _candidate(
+        close=8505.0,
+        topic="yahoo",
+        offset=-1,
+        approved_override=True,
+        replay_run_id="rb-001",
+        override_replay_id="rb-001",
+    )
+    assert resolve_against_accepted(yahoo, accepted) == RESOLUTION_UPDATE
+
+
+def test_resolve_approved_override_on_kafka_does_not_bypass_offset_guard() -> None:
+    """Approved override alone never bypasses the offset guard.
+
+    An approved Kafka/Bronze replay with an older offset than the
+    accepted row stays STALE — only a Yahoo override row may
+    supersede Kafka-offset precedence (audit H1).
+    """
+    accepted = _candidate(close=8510.0, offset=12)
+    replay = _candidate(
         close=8505.0, offset=5, approved_override=True, replay_run_id="rb-001"
     )
-    assert resolve_against_accepted(incoming, accepted) == RESOLUTION_UPDATE
+    assert resolve_against_accepted(replay, accepted) == RESOLUTION_STALE
 
 
 def test_apply_batch_replay_is_idempotent() -> None:
