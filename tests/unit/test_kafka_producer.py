@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from ingestion.intraday_index_ingest import (
     Bar,
+    get_kafka_client_config,
     publish_bars,
     serialize_bar,
 )
@@ -229,3 +230,60 @@ def test_verify_topic_partitions_tolerates_concurrent_create(monkeypatch) -> Non
     )
     monkeypatch.setattr("confluent_kafka.admin.NewTopic", FakeNewTopic)
     assert verify_topic_partitions("localhost:9092", "asx_index_5m_test") == 1
+
+
+# --- shared Kafka client config (plaintext vs SASL) -----------------------
+
+
+def _clear_sasl_env(monkeypatch) -> None:
+    """Remove every SASL env var so the plaintext shape is tested."""
+    for name in (
+        "KAFKA_SASL_USERNAME",
+        "KAFKA_SASL_PASSWORD",
+        "KAFKA_SSL_CA_LOCATION",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_kafka_client_config_plaintext_without_sasl_env(monkeypatch) -> None:
+    """No SASL env vars: plaintext config, local-dev behaviour."""
+    _clear_sasl_env(monkeypatch)
+    config = get_kafka_client_config("localhost:9092")
+    assert config == {
+        "bootstrap.servers": "localhost:9092",
+        "client.id": "asx-index-ingest-dev",
+        "acks": "all",
+        "enable.idempotence": True,
+    }
+    assert "security.protocol" not in config
+    assert "sasl.username" not in config
+    assert "sasl.password" not in config
+
+
+def test_kafka_client_config_sasl_with_all_env_vars(monkeypatch) -> None:
+    """SASL env vars set: SASL_SSL/PLAIN plus username, password and CA."""
+    monkeypatch.setenv("KAFKA_SASL_USERNAME", "avnadmin")
+    monkeypatch.setenv("KAFKA_SASL_PASSWORD", "test-only-password")
+    monkeypatch.setenv("KAFKA_SSL_CA_LOCATION", "/tmp/ca.pem")
+    config = get_kafka_client_config(
+        "kafka-test.g.aivencloud.com:22753", client_id="test-client"
+    )
+    assert config["bootstrap.servers"] == "kafka-test.g.aivencloud.com:22753"
+    assert config["client.id"] == "test-client"
+    assert config["acks"] == "all"
+    assert config["enable.idempotence"] is True
+    assert config["security.protocol"] == "SASL_SSL"
+    assert config["sasl.mechanism"] == "PLAIN"
+    assert config["sasl.username"] == "avnadmin"
+    assert config["sasl.password"] == "test-only-password"
+    assert config["ssl.ca.location"] == "/tmp/ca.pem"
+
+
+def test_kafka_client_config_sasl_without_ca_location(monkeypatch) -> None:
+    """SASL without a CA file: no ssl.ca.location key at all."""
+    monkeypatch.setenv("KAFKA_SASL_USERNAME", "avnadmin")
+    monkeypatch.setenv("KAFKA_SASL_PASSWORD", "test-only-password")
+    monkeypatch.delenv("KAFKA_SSL_CA_LOCATION", raising=False)
+    config = get_kafka_client_config("kafka-test.g.aivencloud.com:22753")
+    assert config["security.protocol"] == "SASL_SSL"
+    assert "ssl.ca.location" not in config
