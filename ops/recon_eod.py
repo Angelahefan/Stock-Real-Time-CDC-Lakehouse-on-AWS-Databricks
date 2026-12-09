@@ -52,6 +52,8 @@ sys.path.insert(0, str(_repo_root() / "src"))
 from asx_index.errors import PipelineError, sanitize_message
 from asx_index.monitoring import (
     SYDNEY_TZ,
+    as_utc_aware,
+    evaluate_alerts,
     expected_session_slots,
     most_recent_completed_session,
     reconcile_session,
@@ -103,7 +105,15 @@ def _read_silver_bars(spark: Any, catalog: str, day: date) -> list[datetime]:
             WHERE bar_ts >= TIMESTAMP '{start_s}'
               AND bar_ts < TIMESTAMP '{end_s}'"""
     ).collect()
-    return [r["bar_ts"] for r in rows if r["bar_ts"] is not None]
+    # Spark collect() returns naive datetimes; normalize to aware
+    # UTC at the read boundary (Phase 6 audit H1) — otherwise the
+    # comparison against the aware expected slots never matches and
+    # every session reports GAP with all 72 slots missing.
+    return [
+        as_utc_aware(r["bar_ts"])
+        for r in rows
+        if r["bar_ts"] is not None
+    ]
 
 
 def _read_work_items_for(
@@ -114,7 +124,9 @@ def _read_work_items_for(
         return []
     stamps = ", ".join(
         f"TIMESTAMP '{ts.astimezone(UTC).strftime('%Y-%m-%d %H:%M:%S')}'"
-        for ts in sorted(bar_ts)
+        for ts in sorted(
+            as_utc_aware(ts) for ts in bar_ts if as_utc_aware(ts) is not None
+        )
     )
     rows = spark.sql(
         f"""SELECT work_item_id, bar_ts, status
@@ -122,7 +134,15 @@ def _read_work_items_for(
             WHERE bar_ts IN ({stamps})
               AND status IN ('PENDING', 'APPROVED', 'RUNNING')"""
     ).collect()
-    return [dict(r) for r in rows]
+    # Spark collect() returns naive datetimes (Phase 6 audit H1):
+    # normalize so the coverage comparison against the aware missing
+    # slots recognises covered bars instead of re-requesting them.
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["bar_ts"] = as_utc_aware(item.get("bar_ts"))
+        items.append(item)
+    return items
 
 
 def _read_gold_coverage(
@@ -131,7 +151,9 @@ def _read_gold_coverage(
     """Which of the given bars are present in fact/daily/MA Gold."""
     stamps = ", ".join(
         f"TIMESTAMP '{ts.astimezone(UTC).strftime('%Y-%m-%d %H:%M:%S')}'"
-        for ts in sorted(bar_ts)
+        for ts in sorted(
+            as_utc_aware(ts) for ts in bar_ts if as_utc_aware(ts) is not None
+        )
     )
     fact_rows = spark.sql(
         f"""SELECT bar_ts FROM {catalog}.gold.fact_asx_index_5m
@@ -145,9 +167,20 @@ def _read_gold_coverage(
         f"""SELECT trading_date FROM {catalog}.gold.agg_daily_asx_index
             WHERE trading_date = DATE '{day.isoformat()}'"""
     ).collect()
+    # Spark collect() returns naive datetimes (Phase 6 audit H1):
+    # normalize so the post-replay recheck recognises Gold coverage
+    # instead of concluding BACKFILLED is unreachable.
     return {
-        "fact": {r["bar_ts"] for r in fact_rows},
-        "ma": {r["bar_ts"] for r in ma_rows},
+        "fact": {
+            as_utc_aware(r["bar_ts"])
+            for r in fact_rows
+            if r["bar_ts"] is not None
+        },
+        "ma": {
+            as_utc_aware(r["bar_ts"])
+            for r in ma_rows
+            if r["bar_ts"] is not None
+        },
         "daily_present": len(daily_rows) > 0,
     }
 
@@ -175,6 +208,33 @@ def _apply_gold_fn(spark: Any, catalog: str):
         return recover_gold_consumer(spark, catalog, consumer)
 
     return _apply
+
+
+def _raise_alert_events(
+    spark: Any,
+    catalog: str,
+    events: list[Any],
+    *,
+    dataset: str | None = None,
+    run_id: str | None = None,
+    source_check_id: str | None = None,
+) -> None:
+    """Persist alert events produced by ``evaluate_alerts``.
+
+    Alerts only ever write an ``ops.alerts`` row; they never execute
+    a backfill or bypass operator approval.
+    """
+    for event in events:
+        raise_alert(
+            spark,
+            catalog,
+            event.alert_type,
+            event.message,
+            dataset=dataset,
+            entity=event.entity,
+            run_id=run_id,
+            source_check_id=source_check_id,
+        )
 
 
 def run_reconciliation(
@@ -205,6 +265,17 @@ def run_reconciliation(
     checked_at = now or datetime.now(UTC)
     started = datetime.now(UTC)
     kind = session_kind(trading_date)
+    if (
+        kind in ("full", "early_close")
+        and trading_date > checked_at.astimezone(SYDNEY_TZ).date()
+    ):
+        # A future trading session has no bars yet: requesting a
+        # backfill for it would chase bars that have not happened
+        # (L8). A future holiday/unverified date is NOT_APPLICABLE
+        # instead (handled below) — never a backfill request.
+        raise ValueError(
+            f"trading date {trading_date.isoformat()} is in the future"
+        )
     recon_id = (
         f"recon:{SYMBOL}:{trading_date.isoformat()}:"
         f"{checked_at.astimezone(UTC).strftime('%Y%m%dT%H%M')}"
@@ -260,7 +331,11 @@ def run_reconciliation(
 
     expected = expected_session_slots(trading_date)
     read_silver = read_silver_fn or _read_silver_bars
-    actual = read_silver(spark, catalog, trading_date)
+    actual = [
+        as_utc_aware(ts)
+        for ts in read_silver(spark, catalog, trading_date)
+        if as_utc_aware(ts) is not None
+    ]
     comparison = reconcile_session(expected, actual)
     if comparison.status == "OK":
         row = _write(
@@ -292,14 +367,14 @@ def run_reconciliation(
             f"missing slot(s), beyond {max_lookback_days}-day lookback "
             f"({age_days}d); no replay requested",
         )
-        raise_alert(
+        _raise_alert_events(
             spark,
             catalog,
-            "EOD_GAP",
-            f"EOD gap on {trading_date.isoformat()}: "
-            f"{len(comparison.missing)} missing slot(s), beyond lookback",
+            evaluate_alerts(
+                eod_status="GAP",
+                eod_trading_date=trading_date.isoformat(),
+            ),
             dataset="silver.asx_index_5m",
-            entity=trading_date.isoformat(),
             run_id=run_id,
             source_check_id=recon_id,
         )
@@ -348,6 +423,24 @@ def run_reconciliation(
             unexpected_bar_ts=list(comparison.unexpected),
         )
         _log("FAILED", f"date={trading_date.isoformat()} invalid replay: {exc}")
+        _raise_alert_events(
+            spark,
+            catalog,
+            evaluate_alerts(
+                pipeline_failures=[
+                    {
+                        "pipeline": "recon_eod",
+                        "details": (
+                            f"invalid replay plan for "
+                            f"{trading_date.isoformat()}: {exc}"
+                        ),
+                    }
+                ]
+            ),
+            dataset="recon_eod",
+            run_id=run_id,
+            source_check_id=recon_id,
+        )
         raise
     try:
         result = backfill(plan)
@@ -364,14 +457,21 @@ def run_reconciliation(
             f"date={trading_date.isoformat()} replay blocked: "
             f"{sanitize_message(str(exc))}",
         )
-        raise_alert(
+        _raise_alert_events(
             spark,
             catalog,
-            "SOURCE_HISTORY_UNAVAILABLE",
-            f"backfill for {trading_date.isoformat()} blocked: "
-            f"{sanitize_message(str(exc))}",
+            evaluate_alerts(
+                source_unavailable=[
+                    {
+                        "entity": trading_date.isoformat(),
+                        "details": (
+                            f"backfill for {trading_date.isoformat()} "
+                            f"blocked: {sanitize_message(str(exc))}"
+                        ),
+                    }
+                ]
+            ),
             dataset="silver.asx_index_5m",
-            entity=trading_date.isoformat(),
             run_id=run_id,
             source_check_id=recon_id,
         )
@@ -389,14 +489,21 @@ def run_reconciliation(
             f"date={trading_date.isoformat()} replay failed: "
             f"{sanitize_message(str(exc))}",
         )
-        raise_alert(
+        _raise_alert_events(
             spark,
             catalog,
-            "HISTORICAL_BACKFILL_FAILED",
-            f"backfill for {trading_date.isoformat()} failed: "
-            f"{sanitize_message(str(exc))}",
+            evaluate_alerts(
+                backfill_failures=[
+                    {
+                        "replay_id": plan.replay_id,
+                        "details": (
+                            f"backfill for {trading_date.isoformat()} "
+                            f"failed: {sanitize_message(str(exc))}"
+                        ),
+                    }
+                ]
+            ),
             dataset="silver.asx_index_5m",
-            entity=trading_date.isoformat(),
             run_id=run_id,
             source_check_id=recon_id,
         )
@@ -420,7 +527,11 @@ def run_reconciliation(
 
     # --- Post-replay recheck: Silver AND Gold must verify -------------
     read_gold = read_gold_fn or _read_gold_coverage
-    actual_after = read_silver(spark, catalog, trading_date)
+    actual_after = [
+        as_utc_aware(ts)
+        for ts in read_silver(spark, catalog, trading_date)
+        if as_utc_aware(ts) is not None
+    ]
     comparison_after = reconcile_session(expected, actual_after)
     coverage = read_gold(spark, catalog, trading_date, list(comparison.missing))
     still_missing = [
@@ -458,14 +569,14 @@ def run_reconciliation(
         f"{result.get('replay_id')}: {len(still_missing)} slot(s) still "
         f"missing, Gold verified={gold_ok}",
     )
-    raise_alert(
+    _raise_alert_events(
         spark,
         catalog,
-        "EOD_GAP",
-        f"EOD gap remains on {trading_date.isoformat()} after replay "
-        f"{result.get('replay_id')}",
+        evaluate_alerts(
+            eod_status="GAP",
+            eod_trading_date=trading_date.isoformat(),
+        ),
         dataset="silver.asx_index_5m",
-        entity=trading_date.isoformat(),
         run_id=run_id,
         source_check_id=recon_id,
     )
@@ -543,6 +654,14 @@ def main(argv: list[str] | None = None) -> int:
             trading_date = date.fromisoformat(args.date)
         except ValueError:
             print(f"invalid --date: {args.date!r}", file=sys.stderr)
+            return 2
+        if trading_date > now.astimezone(SYDNEY_TZ).date():
+            # L8: a future date has no bars yet — never request a
+            # backfill for bars that have not happened.
+            print(
+                f"invalid --date: {args.date!r} is in the future",
+                file=sys.stderr,
+            )
             return 2
     else:
         trading_date = most_recent_completed_session(now)
