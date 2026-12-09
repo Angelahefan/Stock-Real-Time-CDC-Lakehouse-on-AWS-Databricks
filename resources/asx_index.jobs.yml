@@ -33,14 +33,37 @@ resources:
               env: dev
     asx_monitoring:
       name: "[dev] asx_monitoring"
+      # Dev-only schedule (Phase 6, M7): every 5 minutes during the
+      # Sydney session, Mon–Fri, Australia/Sydney (DST-aware).
+      # max_concurrent_runs 1 prevents overlapping check runs.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0/5 10-16 * * MON-FRI"
+        timezone_id: "Australia/Sydney"
+        pause_status: "UNPAUSED"
       tasks:
         - task_key: freshness_checks
           notebook_task:
             notebook_path: /ops/freshness_checks
             base_parameters:
               env: dev
+        - task_key: pipeline_integrity_checks
+          notebook_task:
+            notebook_path: /ops/pipeline_integrity_checks
+            base_parameters:
+              env: dev
     asx_eod_reconciliation:
       name: "[dev] asx_eod_reconciliation"
+      # Dev-only schedule (Phase 6, M7): 17:00 Sydney time, Mon–Fri —
+      # after the 16:00 close and the 30-minute post-close grace, so
+      # the session is complete before reconciliation runs.
+      # max_concurrent_runs 1 prevents overlapping reconciliation and
+      # backfill runs (the backfill job itself is manual/unscheduled).
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 17 * * MON-FRI"
+        timezone_id: "Australia/Sydney"
+        pause_status: "UNPAUSED"
       tasks:
         - task_key: recon_eod
           notebook_task:
