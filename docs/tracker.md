@@ -17,7 +17,7 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 - [x] Local tests green: pytest 14 passed, 3 skipped; ruff clean
 - [x] Setup SQL run for catalog `asx_dev` (bronze/silver/gold/ops, checkpoints volume)
 - [x] Pushed to GitHub main (48 of 49 files)
-- [ ] `.github/workflows/ci-cd.yml` still missing (GitHub App lacks workflow permission)
+- [x] `.github/workflows/ci-cd.yml` added 2026-12-09 (created via GitHub web UI — the GitHub App cannot push workflow files; commit `c6685d6`, content verified identical to the local copy)
 
 ## Phase 2 — Ingestion (done)
 
@@ -57,7 +57,7 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 ## Phase 7 — Deployment (not started)
 
 - [ ] `databricks bundle validate -t dev` (blocked: no CLI/workspace access from here)
-- [ ] CI/CD via GitHub Actions (blocked: `ci-cd.yml` cannot be pushed by the GitHub App)
+- [ ] CI/CD via GitHub Actions (workflow file now in repo, commit `c6685d6`; will run on the next push — check the Actions tab)
 - [ ] End-to-end live trace: Yahoo → Aiven → Bronze → Silver → Gold on Databricks
 
 ## Follow-ups
