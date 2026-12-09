@@ -51,7 +51,7 @@ ensure_tables(spark, CATALOG)
 
 def process_batch(batch_df, batch_id):
     """One Bronze micro-batch: parse, classify, dedup, MERGE to Silver."""
-    summary = merge_silver(batch_df, CATALOG)
+    summary = merge_silver(batch_df, CATALOG, batch_id=batch_id)
     print(f"batch {batch_id}: {summary}")
 
 
