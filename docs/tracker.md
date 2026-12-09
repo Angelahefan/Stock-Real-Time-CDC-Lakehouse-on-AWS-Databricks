@@ -77,14 +77,93 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 - [x] Tests (M8): 332 unit tests passed, 1 skipped (was 264 passed, 1 skipped; +68 — calendar/freshness/offsets/CDF/correction/metrics/alerts in `tests/unit/test_monitoring.py`, entrypoint tests in `tests/unit/test_integrity.py` and `tests/unit/test_recon_eod.py`, late-data counting in `tests/unit/test_late_arrivals.py`); ruff clean; opt-in Databricks integration test `tests/integration/test_monitoring_on_databricks.py` (skipped here, runs on Databricks with `ASX_DATABRICKS_MONITORING_INTEGRATION=1`)
 - [x] Phase 6 audit-style fixes found while testing (local only, not pushed yet): `raise_alert`/`set_alert_status` in `src/asx_index/ops.py` queried `{catalog}.alerts` instead of `{catalog}.ops.alerts` (dedup would have read a non-existent table) — fixed to `ops.alerts`; the uniqueness check in `ops/pipeline_integrity_checks.py` applied `check_unique_keys` to GROUP BY results and could never fail — fixed to count the duplicated keys; `recover_gold_consumer` is imported from `asx_index.recovery`, not `asx_index.tables`; a ruff SIM114 auto-fix in `check_gold_correction_complete` would have made within-tolerance daily values fail exact equality — reverted to the nested form and pinned by a regression test
 - [x] Phase 6 audit fixes 2026-12-09 (HIGH + MEDIUM + small LOWs, local only, not pushed yet; 348 unit tests passed, 1 skipped — was 332; ruff clean; new `tests/unit/test_phase6_audit_fixes.py`, 16 tests, with a naive-datetime FakeSpark): H1 — `as_utc_aware()` in `src/asx_index/monitoring.py` normalises naive Spark `collect()` datetimes to aware UTC at the read boundary (`ops/freshness_checks.py` Silver/Gold readers, `ops/recon_eod.py` Silver bars / work items / Gold coverage, `ops/pipeline_integrity_checks.py` CDF progress / completed work items / correction evidence, `raise_alert` dedup `last_seen_at`, `backlog_summary` `detected_at`) and defensively inside `evaluate_freshness`, `detect_cdf_stall`, `reconcile_session`, `check_gold_correction_complete` — same pattern Phase 3 already used in `merge_silver`/`_read_silver_accepted`. M1 — new `ops/monitoring_aggregation.py` step (reads work items + Silver provenance, persists lateness/backlog metrics to new `ops.monitoring_metrics` via `write_monitoring_metric`/`MONITORING_METRIC_SCHEMA`, returns backlog / recent DQ-gate FAIL/ERROR / open `correction_precedence` conflicts) wired into `run_freshness_checks` and `run_integrity_checks`, which now evaluate alerts once through `evaluate_alerts` (new `pipeline_failures` input → PIPELINE_FAILED); `ops/recon_eod.py` routes its EOD / backfill / source-unavailable / pipeline-failure alerts through `evaluate_alerts` too. A test asserts all 13 catalog alert types are reachable from an entrypoint. M2 — 2027 ASX calendar corrected against asx.com.au: added Australia Day 2027-01-26 (Tue, CLOSED) and Boxing Day substitute 2027-12-28 (Tue, CLOSED), removed ANZAC Day observed 2027-04-26 (Mon, ASX OPEN), and relabelled 2027-12-27 as Christmas Day (observed); 2026 calendar unchanged. M3 — correction completeness now skips the MA leg for corrections completed less than the 60-minute hourly MA publication window ago (`MA_PUBLICATION_WINDOW_MINUTES`, `--ma-window-minutes`), and `asx_gold_batch` gains the `gold_streaming_aggregates` (gold_ma) notebook task in `resources/asx_index.jobs.yml` — this also closes the MA half of the carried-over Phase 1–4 audit M1 (the integration-test job still points at a pytest file). M4 (partial) — `asx_monitoring` and `asx_eod_reconciliation` changed from `notebook_task` to `spark_python_task` for the three argparse CLIs, matching the Phase 5 backfill job; compute/paths/bundle-validate still belong to Phase 7. L3 — `raise_alert`/`set_alert_status` SQL-escape `dedup_key`/`alert_id` (`_sql_literal`). L6 — `asx_monitoring` cron narrowed 10-16 → 10-15 (last run 15:55; drops the 11 post-close NOT_APPLICABLE runs/day). L8 — a future `--date` is rejected (exit 2 in `main`; `ValueError` in `run_reconciliation` for a future trading day; a future holiday is still NOT_APPLICABLE). L9 — `pipeline_integrity_checks.main` returns exit 2 for a bad `--partitions` value instead of an uncaught ValueError. Test-fake fix in `tests/unit/test_integrity.py`: the alerts dedup SELECT is now answered before the table-data branches (a dedup key naming a Gold table was misrouted to a data row; the old code swallowed the resulting KeyError inside the per-check try/except).
-- [ ] Phase 6 audit open items (not fixed in this pass): L1, L2, L4, L5, L7, L10, L11; carried-over Phase 1–4 audit M1 remainder (integration-test job points at a pytest file) and M2 (jobs yml compute/absolute notebook paths, bundle validate), Phase 5 audit M3–M6 and L1–L12; the 30-minute source-lag allowance still unconfirmed by Angela
+- [ ] Phase 6 audit open items (not fixed in this pass): L1, L2, L4, L5, L7, L10, L11; Phase 5 audit M3–M6 and L1–L12; the 30-minute source-lag allowance still unconfirmed by Angela. The carried-over Phase 1–4 audit M1 remainder (integration-test job pointed at a pytest file) and M2 (jobs yml compute/absolute notebook paths) are closed by Phase 7 (DEP2/DEP3); only `databricks bundle validate -t dev` itself remains unrun (no CLI/workspace access).
 - [ ] Run monitoring / integrity / EOD jobs on Databricks (schedules, real Delta CDF behaviour, checkpoint resume and live freshness still unverified there; local tests use a fake Spark session)
 - [ ] Databricks system-table dashboards (billing, audit, job timeline, query history)
 
-## Phase 7 — Deployment (not started)
+## Phase 7 — Deployment (code done, workspace steps pending)
 
-- [ ] `databricks bundle validate -t dev` (blocked: no CLI/workspace access from here)
-- [ ] CI/CD via GitHub Actions (workflow in repo, commit `c6685d6`; first 3 runs on main all green 2026-12-09, ~1m15s each; first run showed 1 warning annotation, run itself successful)
+DEP1 inventory (2026-12-09): Phase 1–6 code, configs, DAB files,
+jobs, tests and Ops contracts inspected. Blockers: no Databricks
+CLI / workspace access from this VM (`databricks bundle validate`,
+`bundle deploy`, integration jobs all blocked); the GitHub App
+cannot push `.github/workflows/*` (403); GitHub secrets for
+Databricks can only be added by Angela; the integration job pointed
+at a pytest file (false pass — fixed in DEP3 below); jobs had no
+compute and absolute notebook paths (fixed in DEP2 below).
+
+- [x] DEP2 bundle: `databricks.yml` is dev-only (`dev` is the only
+  target) with an explicit stable root
+  (`/Workspace/Users/<you>/.bundle/asx_index/dev`);
+  `resources/asx_index.jobs.yml` gives every task an explicit job
+  cluster (`asx_stream_cluster` / `asx_batch_cluster`, mirroring
+  `resources/cluster_policy.json`: Spark 16.4.x-scala2.12,
+  i3.xlarge, autoscale 1–2, Photon parquet writer) and
+  bundle-relative notebook/python paths — this closes the
+  carried-over Phase 1–4 audit M2 and the Phase 6 audit M4
+  remainder. Serverless is NOT used for the deployed streams:
+  continuous triggers are unsupported there (observed 2026-12-09).
+  The cluster-policy JSON is still an artifact only; the policy
+  must be created in the workspace and its policy ID added before
+  first deploy (README runbook Step 0). Dependencies pinned in
+  `requirements.txt` / `requirements-dev.txt` (yfinance 1.8.0,
+  confluent-kafka 2.16.2, pytest 9.2.0, ruff 0.17.6, pyspark 4.3.0,
+  pyyaml 6.0.4 — the last added because the deployment tests import
+  it; `delta-spark` stays unpinned, it is not installed locally and
+  no tested version exists to pin). No prod/staging target, no
+  tag-based deploy, no backfill schedule.
+- [x] DEP3 jobs: Bronze/Silver stream independently with distinct
+  checkpoints (`mode: continuous` pinned in the deployed jobs;
+  ad-hoc runs default to `available_now`); Gold runs hourly
+  (quartz `0 0 * * * *`, Australia/Sydney) with serialized
+  fact/daily → MA consumers and independent CDF cursors
+  (`max_concurrent_runs: 1`); monitoring/EOD keep their
+  Sydney/DST-aware schedules; backfill stays unscheduled with a
+  dry-run default and `max_concurrent_runs: 1` (which serialises
+  only that job — the operator pause in the runbook still applies).
+  The integration job is redefined to run the real
+  `ops/run_integration_test.py` smoke test (imports, 30m/24h
+  config, routing boundaries, DQ separation, backfill
+  authorisation, scratch-table write/read/drop in an isolated
+  `integration_test` schema, 11 Ops tables present, AST-based
+  no-watermark guard; exactly one `ops.pipeline_runs` row for
+  itself; never touches business tables, checkpoints or Kafka) —
+  this closes the remaining half of the carried-over Phase 1–4
+  audit M1.
+- [x] DEP5 PR CI regression tests: `tests/unit/test_deployment.py`
+  (19 tests — bundle YAML contracts, AST watermark guard,
+  entrypoint behaviour with a fake Spark); the pre-existing
+  watermark guard in `tests/unit/test_recovery.py` was a false
+  pass (it globbed `tests/notebooks/`, which does not exist) and
+  is fixed to scan the real `notebooks/` tree with the same AST
+  check. The workflow change itself is a proposal in
+  `docs/ci-cd-workflow-proposal.md` (ruff scope expanded to
+  `src tests notebooks ops`, safe guarded `bundle validate`, trusted
+  `main` deploy job in the protected `dev` environment, integration
+  job run with terminal wait, tags never deploy) — NOT applied,
+  because the GitHub App cannot push workflow files.
+- [ ] DEP4 manual dev deployment: `databricks bundle validate -t dev`
+  then `databricks bundle deploy -t dev` (blocked: no CLI/workspace
+  access from here). See README runbook Steps 0–2.
+- [ ] DEP6 trusted main-branch deploy: GitHub secrets
+  `DATABRICKS_HOST` / `DATABRICKS_TOKEN` (names only), protected
+  environment `dev`, workflow applied via the GitHub web UI
+  (blocked: needs Angela in repo settings). See README runbook
+  Step 3 and `docs/ci-cd-workflow-proposal.md`.
+- [ ] DEP6 integration job: `databricks bundle run -t dev
+  asx_integration_test`, wait for terminal status (blocked: needs
+  deployed bundle). See README runbook Step 4.
+- [ ] DEP7 approval/rollback/drift rehearsal: unapproved backfill
+  execute rejected (exit 2), dry-run writes nothing, tag does not
+  deploy, known-good redeploy, drift reconciliation (blocked:
+  needs workspace). See README runbook Steps 5–6.
+- [ ] DEP8 end-to-end release rehearsal: Kafka → Bronze → Silver →
+  Gold, late correction, >24h historical routing, approved isolated
+  backfill, corrected daily/MA, monitoring/EOD without auto-backfill
+  (blocked: needs market hours + workspace). See README runbook
+  Step 7.
+- [ ] `databricks bundle validate -t dev` passing (blocked: no CLI/workspace access from here)
+- [ ] CI/CD via GitHub Actions (workflow in repo, commit `c6685d6`; first 3 runs on main all green 2026-12-09, ~1m15s each; first run showed 1 warning annotation, run itself successful; Phase 7 proposal in `docs/ci-cd-workflow-proposal.md` not yet applied)
 - [ ] End-to-end live trace: Yahoo → Aiven → Bronze → Silver → Gold on Databricks
 
 ## Follow-ups
