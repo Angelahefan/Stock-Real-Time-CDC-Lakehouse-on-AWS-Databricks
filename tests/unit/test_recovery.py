@@ -654,11 +654,26 @@ def test_restart_idempotency_apply_silver_batch_twice() -> None:
 
 
 def test_no_withwatermark_in_notebooks() -> None:
+    # Phase 7 (DEP5): the original test used parents[1] (tests/) so
+    # it globbed a non-existent directory and always passed without
+    # scanning anything. Fixed to scan the real notebooks/ tree, and
+    # AST-based so the legitimate docstring mentions ("do NOT use a
+    # watermark") do not count as calls.
+    import ast
     import pathlib
 
-    repo = pathlib.Path(__file__).resolve().parents[1]
-    for notebook in (repo / "notebooks").glob("*.py"):
-        assert "withWatermark" not in notebook.read_text(), notebook.name
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    notebooks = list((repo / "notebooks").glob("*.py"))
+    assert notebooks, "expected notebook files to scan"
+    for notebook in notebooks:
+        tree = ast.parse(notebook.read_text(encoding="utf-8"))
+        calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+            and node.attr == "withWatermark"
+        ]
+        assert calls == [], notebook.name
 
 
 def test_valid_old_bar_becomes_work_item_not_quarantine() -> None:
