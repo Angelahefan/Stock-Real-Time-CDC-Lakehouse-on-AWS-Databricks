@@ -41,10 +41,13 @@ def _repo_root() -> Path:
 sys.path.insert(0, str(_repo_root() / "src"))
 
 from asx_index.monitoring import (
+    MA_PUBLICATION_WINDOW_MINUTES,
     SYDNEY_TZ,
+    as_utc_aware,
     check_gold_correction_complete,
     check_offsets,
     detect_cdf_stall,
+    evaluate_alerts,
 )
 from asx_index.ops import (
     ensure_monitoring_tables,
@@ -122,7 +125,12 @@ def _read_cdf_state(
                 FROM {catalog}.ops.watermarks
                 WHERE consumer_name = '{consumer}'"""
         ).collect()
-        progress[consumer] = rows[0]["last_progress"] if rows else None
+        # Spark collect() returns naive datetimes (Phase 6 audit H1):
+        # normalize to aware UTC so the stall arithmetic never
+        # compares naive against aware.
+        progress[consumer] = (
+            as_utc_aware(rows[0]["last_progress"]) if rows else None
+        )
     return cursors, progress, silver_current_version(spark, catalog)
 
 
@@ -131,12 +139,19 @@ def _read_completed_work_items(
 ) -> list[dict[str, Any]]:
     """Most recently COMPLETED historical work items."""
     rows = spark.sql(
-        f"""SELECT work_item_id, bar_ts, replay_run_id
+        f"""SELECT work_item_id, bar_ts, replay_run_id, completed_at
             FROM {catalog}.ops.historical_work_items
             WHERE status = 'COMPLETED'
             ORDER BY completed_at DESC LIMIT {limit}"""
     ).collect()
-    return [dict(row) for row in rows]
+    # Spark collect() returns naive datetimes (Phase 6 audit H1).
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["bar_ts"] = as_utc_aware(item.get("bar_ts"))
+        item["completed_at"] = as_utc_aware(item.get("completed_at"))
+        items.append(item)
+    return items
 
 
 def _read_correction_evidence(
@@ -183,13 +198,29 @@ def _read_correction_evidence(
             WHERE bar_ts >= TIMESTAMP '{bar_s}'
             ORDER BY bar_ts LIMIT 20"""
     ).collect()
+    # Spark collect() returns naive datetimes (Phase 6 audit H1):
+    # normalize every bar_ts so the recompute/comparison below never
+    # mixes naive and aware values.
+    def _norm(rows: list[Any]) -> list[dict[str, Any]]:
+        normalized = []
+        for row in rows:
+            item = dict(row)
+            if item.get("bar_ts") is not None:
+                item["bar_ts"] = as_utc_aware(item["bar_ts"])
+            normalized.append(item)
+        return normalized
+
+    silver_rows = _norm(silver_rows)
+    history_rows = _norm(history_rows)
+    fact_rows = _norm(fact_rows)
+    ma_rows = _norm(ma_rows)
     return {
         "trading_date": day,
-        "silver_bars": [dict(r) for r in silver_rows],
-        "history_bars": [dict(r) for r in history_rows],
+        "silver_bars": silver_rows,
+        "history_bars": history_rows,
         "fact_row": dict(fact_rows[0]) if fact_rows else None,
         "daily_row": dict(daily_rows[0]) if daily_rows else None,
-        "ma_rows": [dict(r) for r in ma_rows],
+        "ma_rows": ma_rows,
     }
 
 
@@ -197,7 +228,8 @@ def _bars_to_records(rows: list[dict[str, Any]]) -> list[BarRecord]:
     """Build BarRecords from Silver row dicts (for shared recompute)."""
     records: list[BarRecord] = []
     for row in rows:
-        bar_ts = row["bar_ts"]
+        bar_ts = as_utc_aware(row["bar_ts"])
+        assert bar_ts is not None
         records.append(
             BarRecord(
                 symbol=row["symbol"],
@@ -265,31 +297,36 @@ def run_integrity_checks(
     partitions: list[int] | None = None,
     stall_minutes: int = 60,
     correction_limit: int = 5,
+    ma_publication_window_minutes: int = MA_PUBLICATION_WINDOW_MINUTES,
     now: datetime | None = None,
     run_id: str | None = None,
+    aggregation_fn: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Run all integrity checks and persist the results.
 
     Returns one result dict per check. A failure in one check is
-    recorded and the run continues with the others.
+    recorded and the run continues with the others. Alerts are
+    raised once at the end, through ``evaluate_alerts`` fed with the
+    integrity failures, the correction checks, and the monitoring
+    aggregation inputs (backlog / DQ-gate failures / conflicts), so
+    HISTORICAL_BACKLOG_AGING, DQ_GATE_FAILED and CORRECTION_CONFLICT
+    can fire from this entrypoint too. A check that ends in ERROR
+    also raises PIPELINE_FAILED. ``aggregation_fn`` (``(spark,
+    catalog, *, now, run_id)``) defaults to the live aggregation
+    step and is injectable for unit tests.
     """
     checked_at = now or datetime.now(UTC)
     results: list[dict[str, Any]] = []
     started = datetime.now(UTC)
+    integrity_failures: list[dict[str, Any]] = []
+    correction_checks: list[Any] = []
 
-    def _record(row: dict[str, Any], kind: str, entity: str) -> None:
+    def _record(
+        row: dict[str, Any], failure: dict[str, Any] | None = None
+    ) -> None:
         results.append(row)
-        if row["status"] in ("FAIL", "ERROR"):
-            raise_alert(
-                spark,
-                catalog,
-                kind,
-                row.get("details") or f"integrity check failed: {entity}",
-                dataset=row["dataset"],
-                entity=entity,
-                run_id=run_id,
-                source_check_id=row["check_id"],
-            )
+        if row["status"] in ("FAIL", "ERROR") and failure is not None:
+            integrity_failures.append(failure)
 
     # --- Kafka offsets per partition ------------------------------------
     try:
@@ -320,8 +357,12 @@ def run_integrity_checks(
             )
             _record(
                 row,
-                "KAFKA_OFFSET_GAP",
-                f"{topic}:{partition}",
+                {
+                    "kind": "offset_gap",
+                    "topic": topic,
+                    "partition": partition,
+                    "details": check.details,
+                },
             )
     except Exception as exc:  # noqa: BLE001 - record ERROR, continue
         row = _write_result(
@@ -368,7 +409,18 @@ def run_integrity_checks(
                     else "business keys unique"
                 ),
             )
-            _record(row, "DUPLICATE_BUSINESS_KEY", table)
+            _record(
+                row,
+                {
+                    "kind": "duplicate_key",
+                    "dataset": table,
+                    "details": (
+                        f"{count} duplicate business key(s)"
+                        if count
+                        else "business keys unique"
+                    ),
+                },
+            )
         except Exception as exc:  # noqa: BLE001 - record ERROR, continue
             row = _write_result(
                 spark,
@@ -402,7 +454,14 @@ def run_integrity_checks(
                 checked_at,
                 details=stall.details,
             )
-            _record(row, "CDF_PROGRESS_STALLED", consumer)
+            _record(
+                row,
+                {
+                    "kind": "cdf_stalled",
+                    "consumer": consumer,
+                    "details": stall.details,
+                },
+            )
     except Exception as exc:  # noqa: BLE001 - record ERROR, continue
         row = _write_result(
             spark,
@@ -419,7 +478,8 @@ def run_integrity_checks(
     try:
         items = _read_completed_work_items(spark, catalog, correction_limit)
         for item in items:
-            bar_ts = item["bar_ts"]
+            bar_ts = as_utc_aware(item["bar_ts"])
+            assert bar_ts is not None
             evidence = _read_correction_evidence(spark, catalog, bar_ts)
             day_bars = _bars_to_records(evidence["silver_bars"])
             history = _bars_to_records(evidence["history_bars"])
@@ -453,6 +513,20 @@ def run_integrity_checks(
                 (b for b in day_bars if b.bar_ts == bar_ts), None
             )
             expected_close = silver_row.close if silver_row else None
+            # MA grace (Phase 6 audit M3): MA5/MA20 publish hourly,
+            # so a correction completed less than one publication
+            # window ago cannot have reached the MA table yet. Judge
+            # fact + daily now, but skip the MA leg until the next
+            # hourly MA run after the correction — otherwise every
+            # legitimate backfill raises a false
+            # GOLD_CORRECTION_INCOMPLETE. An item with no
+            # completed_at cannot be aged, so it is checked fully.
+            completed_at = as_utc_aware(item.get("completed_at"))
+            ma_ready = (
+                completed_at is None
+                or (checked_at - completed_at)
+                >= timedelta(minutes=ma_publication_window_minutes)
+            )
             check = check_gold_correction_complete(
                 bar_ts=bar_ts,
                 expected_close=(
@@ -461,9 +535,11 @@ def run_integrity_checks(
                 fact_row=evidence["fact_row"],
                 expected_daily=expected_daily_dict,
                 daily_row=evidence["daily_row"],
-                expected_ma=wanted,
-                ma_rows=evidence["ma_rows"],
+                expected_ma=wanted if ma_ready else [],
+                ma_rows=evidence["ma_rows"] if ma_ready else [],
             )
+            if not check.complete:
+                correction_checks.append(check)
             status = "PASS" if check.complete else "FAIL"
             row = _write_result(
                 spark,
@@ -481,13 +557,14 @@ def run_integrity_checks(
                         if check.missing_ma
                         else ""
                     )
+                )
+                + (
+                    ""
+                    if ma_ready
+                    else "; MA leg deferred until the next hourly MA run"
                 ),
             )
-            _record(
-                row,
-                "GOLD_CORRECTION_INCOMPLETE",
-                bar_ts.isoformat(),
-            )
+            _record(row)
     except Exception as exc:  # noqa: BLE001 - record ERROR, continue
         row = _write_result(
             spark,
@@ -499,6 +576,57 @@ def run_integrity_checks(
             details=f"correction check failed: {exc}",
         )
         results.append(row)
+
+    # --- Alerts: integrity + correction + aggregation, once --------
+    # A check that ends in ERROR is a failed run, not just a failed
+    # check: PIPELINE_FAILED must alert, not just leave a
+    # pipeline_runs row.
+    pipeline_failures = [
+        {
+            "pipeline": "pipeline_integrity_checks",
+            "details": (
+                f"integrity check ERROR for {r['dataset']}: "
+                f"{r.get('details', 'check failed')}"
+            ),
+        }
+        for r in results
+        if r["status"] == "ERROR"
+    ]
+    run_aggregation = aggregation_fn or _default_aggregation_fn()
+    try:
+        aggregation = run_aggregation(
+            spark, catalog, now=checked_at, run_id=run_id
+        )
+    except Exception:  # noqa: BLE001 - aggregation must not mask results
+        aggregation = None
+    events = evaluate_alerts(
+        integrity_failures=integrity_failures or None,
+        correction_checks=correction_checks or None,
+        backlog=aggregation["backlog"] if aggregation else None,
+        dq_gate_failures=(
+            aggregation["dq_gate_failures"] if aggregation else None
+        ),
+        conflicts=aggregation["conflicts"] if aggregation else None,
+        pipeline_failures=pipeline_failures or None,
+    )
+    for event in events:
+        # The alert row's dataset is the table/consumer the check
+        # covers; the entity is what the alert is about.
+        dataset_by_type = {
+            "KAFKA_OFFSET_GAP": "bronze.kafka_asx_index",
+            "CDF_PROGRESS_STALLED": "ops.watermarks",
+            "GOLD_CORRECTION_INCOMPLETE": "gold",
+        }
+        raise_alert(
+            spark,
+            catalog,
+            event.alert_type,
+            event.message,
+            dataset=dataset_by_type.get(event.alert_type, event.entity),
+            entity=event.entity,
+            run_id=run_id,
+            source_check_id=None,
+        )
 
     duration = run_duration_ms(started, datetime.now(UTC))
     failed = [r for r in results if r["status"] in ("FAIL", "ERROR")]
@@ -519,6 +647,22 @@ def run_integrity_checks(
     return results
 
 
+def _default_aggregation_fn():
+    """Live adapter: the Phase 6 audit M1 aggregation step."""
+
+    try:
+        from ops.monitoring_aggregation import run_monitoring_aggregation
+    except ImportError:  # running from ops/ itself (tests)
+        from monitoring_aggregation import run_monitoring_aggregation
+
+    def _run(spark: Any, catalog: str, *, now: datetime, run_id: str | None):
+        return run_monitoring_aggregation(
+            spark, catalog, now=now, run_id=run_id
+        )
+
+    return _run
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entrypoint. Returns 0 normally, 1 on FAIL/ERROR, 2 on bad args."""
     parser = argparse.ArgumentParser(
@@ -533,15 +677,41 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--stall-minutes", type=int, default=60)
     parser.add_argument("--correction-limit", type=int, default=5)
+    parser.add_argument(
+        "--ma-window-minutes",
+        type=int,
+        default=MA_PUBLICATION_WINDOW_MINUTES,
+        help="MA publication window: corrections completed less than "
+        "this long ago skip the MA leg (default: 60, hourly MA).",
+    )
     parser.add_argument("--run-id", default=None)
     args = parser.parse_args(argv)
-    if args.stall_minutes <= 0 or args.correction_limit < 0:
-        print("stall-minutes must be positive; correction-limit >= 0",
-              file=sys.stderr)
+    if (
+        args.stall_minutes <= 0
+        or args.correction_limit < 0
+        or args.ma_window_minutes < 0
+    ):
+        print(
+            "stall-minutes must be positive; correction-limit >= 0; "
+            "ma-window-minutes >= 0",
+            file=sys.stderr,
+        )
         return 2
-    partitions = (
-        [int(p) for p in args.partitions.split(",")] if args.partitions else None
-    )
+    try:
+        partitions = (
+            [int(p) for p in args.partitions.split(",")]
+            if args.partitions
+            else None
+        )
+    except ValueError:
+        # L9: a bad --partitions value is a usage error (exit 2),
+        # not an uncaught ValueError traceback.
+        print(
+            f"invalid --partitions: {args.partitions!r} "
+            "(comma-separated integers)",
+            file=sys.stderr,
+        )
+        return 2
     spark = _get_spark()
     started = datetime.now(UTC)
     log_run(
@@ -560,6 +730,7 @@ def main(argv: list[str] | None = None) -> int:
         partitions=partitions,
         stall_minutes=args.stall_minutes,
         correction_limit=args.correction_limit,
+        ma_publication_window_minutes=args.ma_window_minutes,
         run_id=args.run_id,
     )
     failed = [r for r in results if r["status"] in ("FAIL", "ERROR")]
