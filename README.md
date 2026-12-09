@@ -41,6 +41,17 @@ Bronze / Silver / Gold). Development environment only — no production target.
   Spark writers and gate are written but unexecuted on Databricks;
   the opt-in integration test is
   `tests/integration/test_data_quality_on_databricks.py`.
+- **Phase 5 — code done, Databricks run pending:** error handling and
+  recovery (shared error taxonomy with stable codes and bounded
+  retries, `ops.pipeline_runs`, restart safety, operator-controlled
+  Historical Backfill, checkpoint recovery, CDF / partial Gold-write
+  recovery, reviewed Delta restore) is implemented locally, including
+  the audit M3 fix: producer `--replay` marks re-published bars
+  `ingestion_mode: "replay"` and Silver treats them as stale without
+  an approved override. Local checks pass: `pytest` 230 passed /
+  1 skipped, `ruff` clean. The opt-in integration test is
+  `tests/integration/test_recovery_on_databricks.py`; see the
+  [operator recovery runbook](#operator-recovery-runbook-phase-5).
 
 ## Ingestion (Phase 2)
 
@@ -102,6 +113,121 @@ Bronze notebook (`notebooks/bronze_kafka_stream.py`) takes the bootstrap
 address from the `kafka_bootstrap_servers` widget and the SASL password
 from the Databricks secret scope `asx-kafka`, key `sasl-password` — see
 the notebook header comment.
+
+## Operator recovery runbook (Phase 5)
+
+All recovery tools are dry-run / read-only by default and never start a
+stream, delete a checkpoint, or restore a table without explicit approval.
+Every run is recorded in `asx_dev.ops.pipeline_runs` (one row per
+`(run_id, attempt_id)`; a retried attempt replaces its own row, distinct
+attempts are kept as failure history). Error messages in the table are
+sanitized — tokens, passwords and URL credentials are redacted.
+
+### Error codes (see `src/asx_index/errors.py`)
+
+| Code | Severity | Retryable | Meaning / first action |
+|---|---|---|---|
+| `SOURCE_TRANSIENT` | warning | yes | Yahoo/Kafka blip — bounded retry (3 attempts), then check the source |
+| `KAFKA_AUTH_CONFIG` | error | no | SASL credentials/config wrong — check the `asx-kafka` secret, do not paste the password in chat |
+| `CHECKPOINT_INVALID` | error | no | Checkpoint corrupt or boundary outside retained history — use `ops/checkpoint_recovery.py` |
+| `CDF_GAP` | critical | no | Consumer cursor is behind the earliest retained Silver version — never jump the cursor; plan an approved snapshot/rebuild |
+| `DQ_GATE_FAILURE` | error | no | Gold gate FAIL — fix the data, do not bypass the gate |
+| `DATA_INVALID` | error | no | Bad payload/schema — quarantine, fix the source |
+| `DELTA_CONFLICT` | warning | yes | Transient Delta write conflict — retried (5 attempts) |
+| `DATA_CORRUPTION` | critical | no | Unrecoverable data problem — stop and investigate |
+
+Retry budgets are configurable in `config/asx_index.json`
+(`yahoo_max_attempts: 3`, `delta_max_attempts: 5`).
+
+### Historical Backfill (`ops/backfill_replay.py`)
+
+```powershell
+# Dry-run first: prints the plan, coverage and gaps; writes nothing
+python ops/backfill_replay.py --source yahoo --symbol ^AXJO `
+  --start 2026-12-08T00:00:00Z --end 2026-12-08T06:00:00Z --dry-run
+
+# Approved execute: needs an incident id; replays the interval into
+# Silver (approved override only) and recomputes Gold fact, the
+# affected Sydney days and MA5/MA20, gated per consumer
+python ops/backfill_replay.py --source yahoo --symbol ^AXJO `
+  --start 2026-12-08T00:00:00Z --end 2026-12-08T06:00:00Z `
+  --execute --incident-id INC-123 --operator angela
+```
+
+The interval must be inside the source's retained range and contain at
+least one source row; interior missing slots (holidays, shortened
+sessions) are recorded as gaps, never fabricated. Re-running the same
+interval is safe (idempotent Silver MERGE, stable replay id
+`replay:<source>:<symbol>:<start>:<end>`). `--source kafka` replays
+from the topic; `--source bronze` from the Bronze table. A re-published
+bar carries `ingestion_mode: "replay"` and is stale in Silver unless
+the backfill approval covers it.
+
+### Checkpoint recovery (`ops/checkpoint_recovery.py`)
+
+```powershell
+# Inspect only: validates coverage and prints the rebuild plan
+python ops/checkpoint_recovery.py --stream bronze `
+  --old-checkpoint /Volumes/asx_dev/ops/checkpoints/bronze_kafka `
+  --new-checkpoint /Volumes/asx_dev/ops/checkpoints/bronze_kafka_v2 `
+  --start 2026-12-08T00:00:00Z --end 2026-12-08T06:00:00Z --incident-id INC-124
+
+# Approved execute (the tool records the plan; the owning notebook/job
+# starts the rebuilt stream with the new checkpoint and boundary)
+python ops/checkpoint_recovery.py --stream bronze `
+  --old-checkpoint /Volumes/asx_dev/ops/checkpoints/bronze_kafka `
+  --new-checkpoint /Volumes/asx_dev/ops/checkpoints/bronze_kafka_v2 `
+  --start 2026-12-08T00:00:00Z --end 2026-12-08T06:00:00Z `
+  --incident-id INC-124 --approve --execute
+```
+
+The new checkpoint path must not exist yet and must differ from the old
+one; the old checkpoint is never deleted or overwritten. Bronze rebuilds
+start from Kafka offsets, Silver rebuilds from a Bronze Delta version.
+
+### Partial Gold write / CDF gap
+
+If a Gold consumer crashes between its target write and the cursor
+update, re-run that consumer (or call `recover_gold_consumer`): it
+re-reads the uncommitted CDF range and recomputes idempotently. A DQ
+gate failure or a `CDF_GAP` leaves the cursor unmoved — fix the data
+or plan an approved snapshot/rebuild; never jump the cursor to latest.
+
+### Reviewed Delta restore (`ops/rollback_restore.py`)
+
+```powershell
+# Read-only impact analysis (history + affected consumers + rollback plan)
+python ops/rollback_restore.py --table silver.asx_index_5m --version 42 `
+  --incident-id INC-125
+
+# Approved execute: writers must be paused first
+python ops/rollback_restore.py --table silver.asx_index_5m --version 42 `
+  --incident-id INC-125 --approve --writers-paused --execute
+```
+
+Only medallion tables may be restored, never Ops tables. After a
+Silver restore, Gold CDF consumers pick it up on their next run; after
+a Gold restore, re-derive the affected range with the backfill tool.
+The rollback-of-rollback is restoring to the pre-restore version
+(recorded in the plan).
+
+### Common incidents
+
+- **Bronze SASL auth failure** (`KAFKA_AUTH_CONFIG`): re-store the
+  password in secret scope `asx-kafka`, key `sasl-password` (see the
+  tracker — never paste it in chat); the producer env var
+  `KAFKA_SASL_PASSWORD` must match the rotated value.
+- **Streaming trigger error on Serverless**: ad-hoc runs use
+  `mode=available_now`; deployed jobs pin `mode: continuous` in
+  `resources/asx_index.jobs.yml`.
+- **Gold consumer stalled after a double correction in one window**:
+  fixed in Phase 3 (CDF changes are deduped by business key); if a
+  consumer still stalls, check its gate row in `ops.dq_gate_results`
+  and re-run the consumer over the same CDF range.
+- **A replayed bar overwrote a newer bar**: should not happen after
+  the M3 fix — check the bar's `ingestion_mode` in Bronze; an
+  approved backfill is the only path that supersedes offset
+  precedence, and only for its approved keys.
 
 ## Quickstart (Windows PowerShell)
 
