@@ -103,6 +103,15 @@ class _IntegrityFakeSpark:
             for df in self.dataframes[-1:]:
                 self.written_results.extend(dict(r) for r in df.rows)
             return _FakeQueryResult([])
+        # Alert dedup reads must be answered before the table-data
+        # branches below: a dedup key can name a Gold table (e.g.
+        # "DUPLICATE_BUSINESS_KEY:gold.fact_asx_index_5m") and the
+        # substring match would otherwise return a data row, which
+        # raise_alert then misreads as an alert row.
+        if "FROM asx_dev.ops.alerts" in query and "WHERE dedup_key" in query:
+            return _FakeQueryResult([])
+        if "MERGE INTO asx_dev.ops.alerts" in query:
+            return _FakeQueryResult([])
         if "FROM asx_dev.bronze.kafka_asx_index" in query:
             return _FakeQueryResult(
                 [
