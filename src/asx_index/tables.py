@@ -35,11 +35,17 @@ Rules that govern this module (ADR-001–005, phase-3 plan §5–§6):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from asx_index.dq import candidate_fingerprint, gate_candidate_id
+from asx_index.errors import (
+    DELTA_MAX_ATTEMPTS,
+    is_transient_delta_error,
+    retry_with_budget,
+    with_delta_retry,
+)
 from asx_index.parse import BarRecord
 
 # ---------------------------------------------------------------------------
@@ -138,6 +144,11 @@ class SilverCandidate:
     partition: int
     offset: int
     kafka_timestamp: datetime | None = None
+    # Ingestion-mode marker (Phase 5, audit M3): "replay" records were
+    # re-published by the producer's --replay and their new Kafka
+    # offset is NOT authoritative. Only an approved override may let
+    # one supersede a newer accepted row. Missing marker = "normal".
+    ingestion_mode: str = "normal"
     # Approved Historical Backfill override (Phase 5): no Kafka offset,
     # audited replay id. Bypasses the offset guard only, never DQ.
     approved_override: bool = False
@@ -210,7 +221,19 @@ def dedup_candidates(candidates: list[SilverCandidate]) -> DedupResult:
             continue
         partitions = {c.partition for c in group}
         if len(partitions) == 1:
-            result.winners.append(max(group, key=lambda c: c.offset))
+            # A re-published stale bar (ingestion_mode "replay") must
+            # not gain authority from its new Kafka offset (audit M3):
+            # when a normal candidate for the same key exists, the
+            # replay candidate is dropped from the winner pool unless
+            # it carries an approved override. A batch of only replay
+            # records still picks its max offset — resolution against
+            # Silver then marks it stale unless approved.
+            pool = [
+                c
+                for c in group
+                if c.ingestion_mode != "replay" or c.approved_override
+            ] or group
+            result.winners.append(max(pool, key=lambda c: c.offset))
             continue
         result.conflicts.append(
             DedupConflict(
@@ -243,6 +266,11 @@ def resolve_against_accepted(
         return RESOLUTION_NOOP
     if candidate.approved_override:
         return RESOLUTION_UPDATE
+    # Audit M3: a re-published stale bar's new Kafka offset is not
+    # authoritative. Without an approved override it is stale, even
+    # when its offset is larger than the accepted row's.
+    if candidate.ingestion_mode == "replay":
+        return RESOLUTION_STALE
     if candidate.partition != accepted.partition:
         return RESOLUTION_CONFLICT
     if candidate.offset > accepted.offset:
@@ -536,9 +564,6 @@ def ensure_tables(spark: object, catalog: str) -> None:
         ) USING DELTA"""
     )
     ensure_ops_tables(spark, catalog)
-
-
-    ensure_ops_tables(spark, catalog)
     ensure_dq_tables(spark, catalog)
 
 
@@ -664,23 +689,27 @@ def merge_silver(
             partition=row["partition"],
             offset=row["offset"],
             kafka_timestamp=row["timestamp"],
+            # Audit M3: the payload's ingestion-mode marker travels
+            # with the candidate so a replay cannot gain authority
+            # from its new Kafka offset.
+            ingestion_mode=bar.ingestion_mode,
+            # Approved Historical Backfill (Phase 5): the override
+            # applies to every candidate in this batch, not only to
+            # >24h bars — a backfill interval may also contain recent
+            # bars, and an approved replay must be able to correct
+            # them. DQ still ran above; the flag bypasses the offset
+            # guard only.
+            approved_override=approved_override,
+            replay_run_id=run_id if approved_override else None,
         )
         if (
             classification.category == HISTORICAL_PENDING
             and approved_override
         ):
-            # Approved Historical Backfill (Phase 5 approval, wired in
-            # Phase 4): the bar lands in Silver instead of being
-            # routed to a work item again. DQ still ran above; the
-            # offset guard is bypassed only via the candidate flag.
+            # Approved Historical Backfill: the bar lands in Silver
+            # instead of being routed to a work item again.
             counts["approved_backfill"] += 1
-            candidates.append(
-                replace(
-                    candidate,
-                    approved_override=True,
-                    replay_run_id=run_id,
-                )
-            )
+            candidates.append(candidate)
             continue
         if classification.category == HISTORICAL_PENDING:
             pending_items.append(
@@ -822,10 +851,15 @@ def _read_silver_accepted(
     return accepted
 
 
+@with_delta_retry()
 def _merge_winners(
     spark: object, catalog: str, winners: list[SilverCandidate], now: datetime
 ) -> None:
-    """Delta MERGE of winning candidates into Silver (temp view)."""
+    """Delta MERGE of winning candidates into Silver (temp view).
+
+    Transient concurrent-write conflicts are retried (5 total
+    attempts, Phase 5); permanent failures fail fast.
+    """
     data = [
         (
             w.symbol,
@@ -872,6 +906,7 @@ def _merge_winners(
     )
 
 
+@with_delta_retry()
 def _merge_work_items(
     spark: object, catalog: str, rows: list[dict]
 ) -> None:
@@ -916,7 +951,9 @@ def advance_cdf_cursor(
     """Advance one consumer's cursor, monotonically (conditional MERGE).
 
     Raises on regression. Call only after the consumer's target write and
-    matching gate have passed.
+    matching gate have passed. Transient concurrent-write conflicts are
+    retried (5 total attempts, Phase 5); the MERGE is conditional, so a
+    retry can never move the cursor backwards.
     """
 
     current = get_cdf_cursor(spark, consumer_name, catalog)
@@ -930,8 +967,9 @@ def advance_cdf_cursor(
         ) USING DELTA"""
     )
     run_value = f"'{run_id}'" if run_id else "NULL"
-    sql(
-        f"""MERGE INTO {catalog}.ops.watermarks AS t
+    retry_with_budget(
+        lambda: sql(
+            f"""MERGE INTO {catalog}.ops.watermarks AS t
             USING (SELECT '{consumer_name}' AS consumer_name,
                           {new_version} AS last_committed_version,
                           TIMESTAMP '{now.strftime('%Y-%m-%d %H:%M:%S')}' AS updated_at,
@@ -941,6 +979,9 @@ def advance_cdf_cursor(
             WHEN MATCHED AND s.last_committed_version > t.last_committed_version
               THEN UPDATE SET *
             WHEN NOT MATCHED THEN INSERT *"""
+        ),
+        max_attempts=DELTA_MAX_ATTEMPTS,
+        retryable=is_transient_delta_error,
     )
 
 
@@ -949,6 +990,11 @@ def _silver_current_version(spark: object, catalog: str) -> int:
         f"DESCRIBE HISTORY {catalog}.silver.asx_index_5m"
     ).collect()
     return max(int(r["version"]) for r in rows)
+
+
+def silver_current_version(spark: object, catalog: str) -> int:
+    """Current Silver Delta version (public wrapper)."""
+    return _silver_current_version(spark, catalog)
 
 
 def _dedupe_cdf_fact_rows(rows: list[dict]) -> list[dict]:
@@ -1099,7 +1145,16 @@ def publish_gold_candidate(
             "an old PASS cannot authorize a new candidate"
         )
     require_gate_pass(candidate.decision)
-    write_fn()
+    # The target MERGE is idempotent (keyed on the business key), so a
+    # transient concurrent-write conflict may be retried (5 total
+    # attempts, Phase 5). The cursor advance below runs after this
+    # returns, so a crash between the two is recovered by replaying
+    # the same CDF range.
+    retry_with_budget(
+        write_fn,
+        max_attempts=DELTA_MAX_ATTEMPTS,
+        retryable=is_transient_delta_error,
+    )
     assert candidate.gate_id is not None
     mark_gate_published(spark, catalog, candidate.gate_id, datetime.now(UTC))
     advance_cdf_cursor(
