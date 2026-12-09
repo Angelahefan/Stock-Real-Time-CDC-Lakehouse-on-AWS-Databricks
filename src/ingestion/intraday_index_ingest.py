@@ -25,7 +25,11 @@ Rules enforced here:
   backfill: republishing an old bar gets a new Kafka offset and must not be
   treated as an authoritative correction (ADR-001).
 * Kafka bootstrap comes from the environment (``KAFKA_BOOTSTRAP_SERVERS``,
-  local-dev default ``localhost:9092``). No credentials are stored here.
+  local-dev default ``localhost:9092``). For a cloud broker (Aiven),
+  set ``KAFKA_SASL_USERNAME`` / ``KAFKA_SASL_PASSWORD`` (and
+  ``KAFKA_SSL_CA_LOCATION`` for the broker CA certificate) to switch the
+  client to SASL_SSL/PLAIN; with no username the client stays plaintext.
+  No credentials are stored here.
 * Symbol, interval, topic and session come from ``config/asx_index.json``
   via ``src/asx_index/config.py``; this module does not keep a second copy
   of that contract.
@@ -157,6 +161,47 @@ class RunResult:
 def get_bootstrap_servers() -> str:
     """Return the Kafka bootstrap address from the environment."""
     return os.environ.get("KAFKA_BOOTSTRAP_SERVERS", DEFAULT_BOOTSTRAP_SERVERS)
+
+
+# Environment variables for cloud-Kafka (Aiven) SASL authentication.
+# No credential is ever stored in a file: the producer and the admin client
+# read these only from the process environment at call time.
+KAFKA_SASL_USERNAME_ENV = "KAFKA_SASL_USERNAME"
+KAFKA_SASL_PASSWORD_ENV = "KAFKA_SASL_PASSWORD"
+KAFKA_SSL_CA_LOCATION_ENV = "KAFKA_SSL_CA_LOCATION"
+
+
+def get_kafka_client_config(
+    bootstrap_servers: str,
+    client_id: str = "asx-index-ingest-dev",
+) -> dict[str, Any]:
+    """Return the shared confluent-kafka client config for one broker.
+
+    Always includes ``bootstrap.servers``, ``client.id``, ``acks=all`` and
+    idempotent production. When ``KAFKA_SASL_USERNAME`` is set (cloud
+    broker, e.g. Aiven), SASL_SSL/PLAIN authentication is added from the
+    environment, plus ``ssl.ca.location`` when ``KAFKA_SSL_CA_LOCATION``
+    points at the broker's CA certificate file. When no username is set,
+    the config stays plaintext — the local-dev behaviour against
+    ``localhost:9092``. The password is read from the environment only
+    and is never logged or written to a file.
+    """
+    config: dict[str, Any] = {
+        "bootstrap.servers": bootstrap_servers,
+        "client.id": client_id,
+        "acks": "all",
+        "enable.idempotence": True,
+    }
+    username = os.environ.get(KAFKA_SASL_USERNAME_ENV)
+    if username:
+        config["security.protocol"] = "SASL_SSL"
+        config["sasl.mechanism"] = "PLAIN"
+        config["sasl.username"] = username
+        config["sasl.password"] = os.environ.get(KAFKA_SASL_PASSWORD_ENV, "")
+        ca_location = os.environ.get(KAFKA_SSL_CA_LOCATION_ENV)
+        if ca_location:
+            config["ssl.ca.location"] = ca_location
+    return config
 
 
 def default_config_path() -> Path:
@@ -485,19 +530,18 @@ class _DeliveryTracker:
 
 
 def _make_producer(bootstrap_servers: str) -> Any:
-    """Create a confluent-kafka producer (idempotent, acks=all)."""
+    """Create a confluent-kafka producer (idempotent, acks=all).
+
+    Connection/authentication come from :func:`get_kafka_client_config`:
+    plaintext against a local broker, SASL_SSL/PLAIN when
+    ``KAFKA_SASL_USERNAME`` is set (Aiven).
+    """
     from confluent_kafka import Producer
 
-    return Producer(
-        {
-            "bootstrap.servers": bootstrap_servers,
-            "client.id": "asx-index-ingest-dev",
-            "acks": "all",
-            "enable.idempotence": True,
-            "message.timeout.ms": 30_000,
-            "queue.buffering.max.messages": 10_000,
-        }
-    )
+    config = get_kafka_client_config(bootstrap_servers)
+    config["message.timeout.ms"] = 30_000
+    config["queue.buffering.max.messages"] = 10_000
+    return Producer(config)
 
 
 def verify_topic_partitions(
@@ -514,7 +558,11 @@ def verify_topic_partitions(
     """
     from confluent_kafka.admin import AdminClient, NewTopic
 
-    admin = AdminClient({"bootstrap.servers": bootstrap_servers})
+    admin = AdminClient(
+        get_kafka_client_config(
+            bootstrap_servers, client_id="asx-index-ingest-admin"
+        )
+    )
     metadata = admin.list_topics(topic=topic, timeout=timeout)
     existing = metadata.topics.get(topic)
     if existing is None or existing.error is not None:
