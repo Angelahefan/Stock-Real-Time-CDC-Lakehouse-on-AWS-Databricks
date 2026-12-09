@@ -1464,6 +1464,7 @@ def candidate_from_bar(
         partition=partition,
         offset=offset,
         kafka_timestamp=kafka_timestamp,
+        ingestion_mode=bar.ingestion_mode,
         approved_override=approved_override,
         replay_run_id=replay_run_id,
     )
