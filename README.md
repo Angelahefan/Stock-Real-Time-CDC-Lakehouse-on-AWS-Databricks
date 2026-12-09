@@ -60,12 +60,23 @@ Bronze / Silver / Gold). Development environment only — no production target.
   1 skipped, `ruff` clean. The opt-in integration test is
   `tests/integration/test_monitoring_on_databricks.py`; see the
   [operator monitoring runbook](#operator-monitoring-runbook-phase-6).
-  Phase 6 audit fixes (2026-12-09, local only): naive-vs-aware
-  datetime normalisation at the Spark-read boundary, the monitoring
-  aggregation step wiring lateness/backlog metrics and all 13 alert
-  types to the entrypoints, the corrected 2027 ASX calendar, the
-  hourly-MA grace for correction checks, the gold_ma job, and
-  `spark_python_task` for the monitoring CLIs.
+  Phase 6 audit fixes (2026-12-09, pushed, latest commit `3f314bc`):
+  naive-vs-aware datetime normalisation at the Spark-read boundary,
+  the monitoring aggregation step wiring lateness/backlog metrics and
+  all 13 alert types to the entrypoints, the corrected 2027 ASX
+  calendar, the hourly-MA grace for correction checks, the gold_ma
+  job, and `spark_python_task` for the monitoring CLIs. The M1 fix
+  added the `ops.monitoring_metrics` table, accepted by Angela and
+  recorded in `docs/architecture-decisions.md` §6.13.
+- **Phase 7 — code done, workspace steps pending:** deployment
+  (dev-only bundle with explicit job clusters and bundle-relative
+  paths, `ops/run_integration_test.py` smoke-test job, pinned
+  dependencies, CI workflow proposal in
+  `docs/ci-cd-workflow-proposal.md`). Local checks pass: `pytest`
+  367 passed / 1 skipped, `ruff` clean. Everything that needs the
+  Databricks workspace, the CLI, or GitHub settings is a manual step
+  in the [deployment runbook](#deployment-runbook-phase-7) and is
+  NOT DONE here.
 
 ## Ingestion (Phase 2)
 
@@ -378,7 +389,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest tests/unit -q
-ruff check src tests/unit
+ruff check src tests notebooks ops
 ```
 
 ## Prerequisites
@@ -396,3 +407,171 @@ ruff check src tests/unit
 See `docs/architecture.md` Section 11 for the repository tree. Shared logic lives
 in `src/asx_index/`; notebooks in `notebooks/` are thin Databricks entrypoints;
 operational entrypoints live in `ops/`.
+
+## Deployment runbook (Phase 7)
+
+> **Status: local part done; every step below that needs the
+> Databricks workspace, the CLI, or GitHub settings is NOT DONE here,
+> with its blocker stated.** Nothing in this runbook was executed
+> from this VM — there is no Databricks CLI and no workspace access
+> here, and the GitHub App cannot push workflow files.
+
+### Done locally (DEP1/DEP2/DEP3/DEP5)
+
+- **DEP1 inventory:** Phase 1–6 code, configs, DAB files, jobs, tests
+  and Ops contracts inspected; blockers recorded in
+  `docs/tracker.md` (no CLI/workspace, workflow push 403, secrets
+  need Angela, bundle validate blocked, integration job pointed at
+  a pytest file — now fixed).
+- **DEP2 bundle:** `databricks.yml` is dev-only with an explicit
+  stable root (`/Workspace/Users/<you>/.bundle/asx_index/dev`);
+  `resources/asx_index.jobs.yml` gives every task an explicit job
+  cluster (mirroring `resources/cluster_policy.json`: Spark
+  16.4.x-scala2.12, i3.xlarge, autoscale 1–2, Photon parquet
+  writer) and bundle-relative notebook/python paths. The backfill
+  job stays unscheduled with a dry-run default. Dependencies are
+  pinned in `requirements.txt` / `requirements-dev.txt` (except
+  `delta-spark`, which is not installed locally — see the comment
+  in the file).
+- **DEP3 jobs:** Bronze/Silver stream independently with distinct
+  checkpoints (`mode: continuous` pinned in the deployed jobs;
+  ad-hoc runs default to `available_now`); Gold runs hourly with
+  serialized fact/daily → MA consumers and independent CDF cursors;
+  monitoring/EOD keep their Sydney/DST-aware schedules; the
+  integration job now runs the real `ops/run_integration_test.py`
+  smoke test (imports, config, 30m/24h routing, DQ separation,
+  backfill authorisation, scratch-table write/read/drop, Ops tables,
+  no-watermark guard) instead of a pytest file.
+- **DEP5 CI regression tests:** `tests/unit/test_deployment.py`
+  (bundle YAML contracts, AST-based no-watermark guard, entrypoint
+  behaviour) plus the fixed vacuous watermark guard in
+  `tests/unit/test_recovery.py`. The workflow change itself is a
+  proposal in `docs/ci-cd-workflow-proposal.md` — it is not applied.
+
+### Step 0 — Prerequisites (NOT DONE — needs Angela's workspace)
+
+1. Install the Databricks CLI and authenticate:
+   `databricks auth login --host https://dbc-8905f1f8-8da3.cloud.databricks.com`
+   then confirm with `databricks auth describe`.
+2. Create the cluster policy from `resources/cluster_policy.json`
+   in the workspace (Workspace → Compute → Policies → Create).
+   Copy its policy ID into each `job_cluster`'s `new_cluster`
+   (`policy_id: <id>`) — or leave `policy_id` out and rely on the
+   explicit cluster definitions, which mirror the policy values.
+   Record which option was chosen.
+3. Confirm the Step 1 infrastructure still exists: catalog
+   `asx_dev`, schemas bronze/silver/gold/ops, S3
+   `s3://databricks-stock-stream/asx_dev/`, storage credential
+   `cred_asx_s3`, external location `el_asx_dev`, volumes
+   `ops.checkpoints` / `ops.schemas`. Do not recreate them blindly.
+
+### Step 1 — Validate the bundle (DEP4, NOT DONE — needs CLI)
+
+```bash
+databricks bundle validate -t dev
+```
+
+Must pass with no errors. Check the printed resource mapping lists
+the 7 jobs below and that the notebook/python paths resolve against
+the bundle root. If validation fails, stop: fix the YAML/variables/
+permissions and revalidate — do not deploy around it.
+
+### Step 2 — Manual dev deploy (DEP4, NOT DONE — needs workspace)
+
+```bash
+databricks bundle deploy -t dev
+```
+
+Record the commit SHA, the target (`dev`), the workspace root
+(`/Workspace/Users/<you>/.bundle/asx_index/dev`) and the 7 job IDs
+from the Jobs UI. Inspect in the UI: job definitions, job clusters,
+permissions. Confirm no unrelated UI-managed job was adopted or
+changed — DAB does not automatically adopt arbitrary existing jobs,
+so anything unexpected is a stop-and-investigate, not a deploy.
+
+### Step 3 — GitHub secrets + protected environment (DEP6, NOT DONE)
+
+See `docs/ci-cd-workflow-proposal.md` for the full instructions.
+Short version: create repo secrets `DATABRICKS_HOST` and
+`DATABRICKS_TOKEN` (names only — never paste values in chat);
+create the protected environment `dev` in repo Settings →
+Environments (restricted to `main`, optional required reviewer);
+apply the workflow by pasting the proposal file into
+`.github/workflows/ci-cd.yml` in the GitHub web UI and committing
+to `main`. Blocker: Angela in GitHub settings + web UI.
+
+### Step 4 — Run the integration job (DEP6, NOT DONE — needs deploy)
+
+```bash
+databricks bundle run -t dev asx_integration_test
+```
+
+`bundle run` waits for the job to reach a terminal state; a
+submitted job is not a passing test. The run must print 8 `[PASS]`
+lines and `integration test SUCCEEDED`, and write one
+`ops.pipeline_runs` row. If the dry-run sub-check is skipped
+("Bronze table not created yet"), start the Bronze stream job
+first, then re-run this job.
+
+### Step 5 — Approval-guard rehearsal (DEP7, NOT DONE — needs workspace)
+
+1. In the Jobs UI, run `asx_historical_backfill` with its default
+   parameters: it must dry-run, print the plan, and write nothing —
+   verify Silver/Gold row counts are unchanged.
+2. Attempt an unapproved execute (run
+   `ops/backfill_replay.py --execute` without `--incident-id` from
+   a notebook or job run): it must be rejected with exit code 2.
+   The integration job already asserts this; rehearse it manually
+   too, and record the result.
+3. Confirm a version tag does not trigger a deploy: the workflow
+   triggers only on pushes to `main` and PRs to `main`.
+4. Confirm the CI identity cannot silently run a real backfill:
+   no workflow step invokes `asx_historical_backfill`, and the
+   backfill job itself still requires `--execute` + `--incident-id`.
+
+### Step 6 — Rollback and drift (DEP7, NOT DONE — needs workspace)
+
+- **Code rollback:** `git checkout <known-good commit SHA>` then
+  `databricks bundle deploy -t dev`; record the SHA. Keep the
+  known-good SHA in the tracker before every deploy.
+- **Data rollback is separate:** redeploying code does NOT restore
+  Delta tables, rewind CDF cursors or repair a checkpoint. Use
+  `ops/rollback_restore.py` (reviewed, approval-controlled) or the
+  Phase 5 CDF recovery — never a bare `RESTORE` or checkpoint
+  deletion.
+- **Drift:** if a job was changed in the UI, reconcile the change
+  into Git (`resources/asx_index.jobs.yml`) before the next deploy.
+  Never change the deployment root to hide a partial failure.
+
+### Step 7 — End-to-end release rehearsal (DEP8, NOT DONE)
+
+Do this during ASX market hours (10:00–16:00 Sydney), in order:
+
+1. Start `asx_bronze_stream`; run the producer `--once` locally;
+   verify `asx_dev.bronze.kafka_asx_index` count > 0.
+2. Start `asx_silver_stream`; verify the Silver row, `dq_results`
+   and the per-consumer CDF cursors in `ops.watermarks`.
+3. Run `asx_gold_batch`; verify fact/daily/MA rows, gate PASS rows
+   and cursor advances.
+4. Late correction: republish one changed bar (higher Kafka
+   offset) → Silver updates, Gold fact/daily/MA correct.
+5. Valid >24h bar → a historical work item, not quarantine.
+6. Approved isolated backfill (dry-run first, then `--execute` +
+   incident id) → Silver/Gold corrected, gates PASS, a second
+   execute of the same interval lands in the same state.
+7. Monitoring/EOD run without auto-running a backfill; alerts fire
+   as expected.
+8. Record: commit SHA, job/run IDs, Delta versions, before/after
+   counts, and any blockers in `docs/tracker.md`.
+
+### Job resource keys (for `databricks bundle run -t dev <key>`)
+
+| Resource key | What it does | Schedule |
+|---|---|---|
+| `asx_bronze_stream` | Kafka → Bronze stream | Continuous (deployed) |
+| `asx_silver_stream` | Bronze → Silver stream | Continuous (deployed) |
+| `asx_gold_batch` | Hourly Gold fact/daily/MA (serialized) | Hourly, Australia/Sydney |
+| `asx_monitoring` | Freshness / integrity / alerts | Every 5 min, 10:00–15:55 Mon–Fri, Australia/Sydney |
+| `asx_eod_reconciliation` | After-close session reconciliation | 17:00 Mon–Fri, Australia/Sydney |
+| `asx_historical_backfill` | Manual, dry-run-first backfill | **None — manual only** |
+| `asx_integration_test` | Deployment smoke test | On deploy / manual |
