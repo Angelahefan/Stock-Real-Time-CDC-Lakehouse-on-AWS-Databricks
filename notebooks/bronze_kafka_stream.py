@@ -2,12 +2,20 @@
 # Kafka -> Bronze: Structured Streaming append of raw Kafka records.
 # Thin entrypoint only — shared logic lives in src/asx_index/.
 #
-# OPEN ITEM (T1, Phase 7): the Kafka bootstrap address must be reachable
-# from the Databricks workspace. Pass it via the kafka_bootstrap_servers
-# widget (or a secret scope). The Phase 2 local-dev default
-# localhost:9092 does NOT apply on Databricks — a broker on Angela's
-# laptop is not reachable from the workspace without network exposure.
-# Do not hardcode a bootstrap address here.
+# Broker address and credentials (Aiven for Apache Kafka, free tier):
+# the bootstrap address must be reachable from the Databricks workspace.
+# Pass it via the kafka_bootstrap_servers widget. The Phase 2 local-dev
+# default localhost:9092 does NOT apply on Databricks — a broker on
+# Angela's laptop is not reachable from the workspace without network
+# exposure. Do not hardcode a bootstrap address or any credential here.
+#
+# SASL (Aiven): set the kafka_sasl_username widget to the Aiven service
+# user (e.g. avnadmin). The password is NEVER a widget value: it is read
+# from a Databricks secret scope (default scope "asx-kafka", default key
+# "sasl-password"). Create the scope/key first, e.g. with the
+# Databricks CLI: databricks secrets create-scope asx-kafka, then
+# databricks secrets put-secret asx-kafka sasl-password. With no
+# username set, the stream stays plaintext (non-SASL broker only).
 
 # COMMAND ----------
 
@@ -25,12 +33,18 @@ sys.path.insert(0, str(Path.cwd() / "src"))
 # COMMAND ----------
 
 # Widgets: env (dev), mode (continuous / available_now), catalog, topic,
-# kafka_bootstrap_servers (required on Databricks — see header note).
+# kafka_bootstrap_servers (required on Databricks — see header note),
+# kafka_sasl_username ("" = plaintext; Aiven service user otherwise),
+# kafka_secret_scope / kafka_secret_password_key (Databricks secret scope
+# holding the SASL password; only read when a username is set).
 dbutils.widgets.text("env", "dev")
 dbutils.widgets.text("mode", "continuous")
 dbutils.widgets.text("catalog", "asx_dev")
 dbutils.widgets.text("kafka_topic", "asx_index_5m")
 dbutils.widgets.text("kafka_bootstrap_servers", "")
+dbutils.widgets.text("kafka_sasl_username", "")
+dbutils.widgets.text("kafka_secret_scope", "asx-kafka")
+dbutils.widgets.text("kafka_secret_password_key", "sasl-password")
 
 # COMMAND ----------
 
@@ -50,14 +64,30 @@ if not BOOTSTRAP:
 
 ensure_tables(spark, CATALOG)
 
-stream = (
-    spark.readStream.format("kafka")
-    .option("kafka.bootstrap.servers", BOOTSTRAP)
-    .option("subscribe", TOPIC)
-    .option("startingOffsets", "latest")
-    .option("failOnDataLoss", "false")
-    .load()
-)
+# Kafka connection options. SASL credentials come from the secret scope,
+# never from a widget value or from this file.
+KAFKA_OPTIONS = {
+    "kafka.bootstrap.servers": BOOTSTRAP,
+    "subscribe": TOPIC,
+    "startingOffsets": "latest",
+    "failOnDataLoss": "false",
+}
+SASL_USERNAME = dbutils.widgets.get("kafka_sasl_username")
+if SASL_USERNAME:
+    # Password comes only from the secret scope, never from a widget or
+    # this file. Fails visibly here when the scope/key is missing.
+    SASL_PASSWORD = dbutils.secrets.get(
+        scope=dbutils.widgets.get("kafka_secret_scope"),
+        key=dbutils.widgets.get("kafka_secret_password_key"),
+    )
+    KAFKA_OPTIONS["kafka.security.protocol"] = "SASL_SSL"
+    KAFKA_OPTIONS["kafka.sasl.mechanism"] = "PLAIN"
+    KAFKA_OPTIONS["kafka.sasl.jaas.config"] = (
+        "org.apache.kafka.common.security.plain.PlainLoginModule required "
+        f'username="{SASL_USERNAME}" password="{SASL_PASSWORD}";'
+    )
+
+stream = spark.readStream.format("kafka").options(**KAFKA_OPTIONS).load()
 bronze = stream.selectExpr(
     "key",
     "value",
