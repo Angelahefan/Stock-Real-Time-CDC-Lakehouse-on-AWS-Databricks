@@ -48,10 +48,18 @@ Bronze / Silver / Gold). Development environment only — no production target.
   recovery, reviewed Delta restore) is implemented locally, including
   the audit M3 fix: producer `--replay` marks re-published bars
   `ingestion_mode: "replay"` and Silver treats them as stale without
-  an approved override. Local checks pass: `pytest` 230 passed /
+  an approved override. Local checks pass: `pytest` 264 passed /
   1 skipped, `ruff` clean. The opt-in integration test is
   `tests/integration/test_recovery_on_databricks.py`; see the
   [operator recovery runbook](#operator-recovery-runbook-phase-5).
+- **Phase 6 — code done, Databricks run pending:** monitoring,
+  integrity and reconciliation (session-aware freshness checks,
+  Kafka/Silver/CDF integrity checks, EOD reconciliation with
+  controlled replay, lateness/backlog metrics, deduped alert catalog)
+  is implemented locally. Local checks pass: `pytest` 332 passed /
+  1 skipped, `ruff` clean. The opt-in integration test is
+  `tests/integration/test_monitoring_on_databricks.py`; see the
+  [operator monitoring runbook](#operator-monitoring-runbook-phase-6).
 
 ## Ingestion (Phase 2)
 
@@ -228,6 +236,127 @@ The rollback-of-rollback is restoring to the pre-restore version
   the M3 fix — check the bar's `ingestion_mode` in Bronze; an
   approved backfill is the only path that supersedes offset
   precedence, and only for its approved keys.
+
+## Operator monitoring runbook (Phase 6)
+
+Monitoring reads the canonical Phase 3 classification and Phase 5
+work-item states; it never implements a second transformation path
+and never executes a backfill on its own. All four Phase 6 tables
+live in `asx_dev.ops` (`freshness_results`, `integrity_results`,
+`reconciliation_results`, `alerts`); read-only queries are in
+`sql/monitoring.sql`. The ASX calendar in `src/asx_index/monitoring.py`
+covers 2026–2027 only and needs verification before relying on it
+for a new year.
+
+### Schedules (dev only)
+
+- `asx_monitoring`: every 5 minutes, 10:00–16:00 Mon–Fri,
+  Australia/Sydney. Runs `ops/freshness_checks.py` and
+  `ops/pipeline_integrity_checks.py`. `max_concurrent_runs: 1`.
+- `asx_eod_reconciliation`: 17:00 Mon–Fri, Australia/Sydney (after
+  the 16:00 close and the 30-minute post-close grace). Runs
+  `ops/recon_eod.py`. `max_concurrent_runs: 1`; it never overlaps the
+  manual backfill job.
+- `asx_historical_backfill` stays manual/unscheduled (Phase 5).
+
+### Freshness (`ops/freshness_checks.py`)
+
+Targets come from `config/data_slas.json`: Silver 5 minutes, Gold
+fact 120 minutes, source grace 5 minutes. These are independent of
+the 30-minute late-arrival classification in `config/asx_index.json`.
+
+```bash
+python -m ops.freshness_checks --catalog asx_dev
+python -m ops.freshness_checks --catalog asx_dev --dataset silver
+```
+
+Exit 0 normally, 1 on STALE / ERROR / NO_DATA with a bar due, 2 on
+a bad SLA file. Out-of-session checks are NOT_APPLICABLE, not stale.
+Event lag (bar start vs due bar) and ingestion lag (last ingested vs
+now) are reported separately so a source delay and a pipeline
+backlog are distinguishable. A STALE result raises a SILVER_STALE /
+GOLD_STALE alert (24-hour dedup).
+
+### Integrity (`ops/pipeline_integrity_checks.py`)
+
+```bash
+python -m ops.pipeline_integrity_checks --catalog asx_dev
+python -m ops.pipeline_integrity_checks --catalog asx_dev --stall-minutes 120
+```
+
+Exit 0 normally, 1 on any FAIL/ERROR, 2 on bad args. Checks: Kafka
+offset continuity per partition (a gap below the Kafka retention
+bound is reported as ambiguous, not certain loss); Silver/Gold
+business-key uniqueness; per-consumer CDF stall (a caught-up cursor
+is PASS even with no new input — no false alarm; a cursor ahead of
+the Silver version is ERROR); Gold correction completeness for the
+5 most recent COMPLETED work items (fact, affected Sydney-day
+aggregate, corrected bar plus up to 19 following MA20 rows).
+`fully_published_version` is the minimum committed CDF version only
+when all three consumers are initialized and gated, otherwise
+NOT_READY — check it in SQL, not by reading one consumer's cursor.
+MA5/MA20 NULLs before 5/20 observed bars are warm-up values, not
+failures; a daily row with `volume_data_complete = false` means some
+contributing bar volume was NULL.
+
+### EOD reconciliation (`ops/recon_eod.py`)
+
+```bash
+# Dry-run (default): validates the replay plan, writes the GAP row, no replay
+python -m ops.recon_eod --catalog asx_dev --date 2026-12-09
+# Approved execute: needs an incident id; replays only the uncovered bars
+python -m ops.recon_eod --catalog asx_dev --date 2026-12-09 \
+    --execute --incident-id INC-125 --operator angela
+```
+
+Exit 0 on OK / NOT_APPLICABLE / BACKFILLED, 1 on GAP / ERROR, 2 on
+bad args. A normal full day expects 72 slots; an early-close day 50;
+holidays are NOT_APPLICABLE. A missing bar already covered by an open
+historical work item is not re-requested; a date older than 5 days
+is GAP with no replay. BACKFILLED is recorded only after Silver and
+Gold both verify after the replay — otherwise the status stays GAP
+with the reason in the run log.
+
+### Backlog and alerts
+
+- Backlog: open = PENDING + APPROVED + RUNNING work items; the
+  oldest pending age is in the HISTORICAL_BACKLOG_AGING alert
+  (default threshold 24 hours). Counts are distinct business keys,
+  never retries. Delay percentiles (p50/p95/p99) always carry their
+  sample count.
+- Alerts (`ops.alerts`): 13 types from plan §9 (PIPELINE_FAILED,
+  SILVER_STALE, GOLD_STALE, KAFKA_OFFSET_GAP,
+  DUPLICATE_BUSINESS_KEY, CDF_PROGRESS_STALLED, DQ_GATE_FAILED,
+  EOD_GAP, HISTORICAL_BACKLOG_AGING, HISTORICAL_BACKFILL_FAILED,
+  CORRECTION_CONFLICT, GOLD_CORRECTION_INCOMPLETE,
+  SOURCE_HISTORY_UNAVAILABLE). One OPEN row per alert type/entity
+  per 24 hours; a repeat increments `occurrence_count` and updates
+  `last_seen_at` without moving `first_seen_at`. Acknowledge with
+  `set_alert_status` (OPEN → ACKNOWLEDGED → RESOLVED); RESOLVED is
+  terminal for that incident window. No alert executes a backfill —
+  an alert is a row, and the backfill is always a separate approved
+  operator action.
+- Valid late data is counted operationally (normal / late-auto /
+  historical-pending), never as a DQ failure.
+
+### Common monitoring incidents
+
+- **SILVER_STALE during the session**: check the producer (is it
+  running every 5 minutes?), then Kafka (new messages after Bronze
+  started?), then Bronze. A STALE outside 10:00–16:00 Sydney is a
+  bug, not a real incident — the check should have been
+  NOT_APPLICABLE.
+- **KAFKA_OFFSET_GAP with ambiguous missing offsets**: check the
+  Aiven topic retention (3 days on the free tier) before treating it
+  as data loss; a confirmed gap inside the retained range needs the
+  Phase 5 checkpoint-recovery tool.
+- **CDF_PROGRESS_STALLED**: check the consumer's gate row in
+  `ops.dq_gate_results` first — a failed gate blocks the cursor
+  advance by design; fix the gate cause, do not force the cursor.
+- **EOD_GAP after a replay**: the replay ran but Silver or Gold did
+  not verify — check the replay run row in `ops.pipeline_runs` and
+  the SOURCE_HISTORY_UNAVAILABLE / HISTORICAL_BACKFILL_FAILED
+  alerts; do not re-run the replay blindly.
 
 ## Quickstart (Windows PowerShell)
 
