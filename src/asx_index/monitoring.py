@@ -41,7 +41,11 @@ EARLY_CLOSE_SLOTS = 50  # 10:00–14:05 when trading ceases at 14:10
 # trading-hours-calendar/cash-market-trading-hours/trading-calendar).
 # ANZAC Day 2026-04-25 falls on a Saturday, so it is not a weekday
 # closure; Boxing Day 2026-12-26 falls on a Saturday and is observed
-# on Monday 2026-12-28.
+# on Monday 2026-12-28. In 2027 ANZAC Day falls on a Sunday
+# (2027-04-25) and the substitute Monday 2027-04-26 is a TRADING day
+# (ASX does not observe it); Christmas Day 2027-12-25 (Saturday) is
+# observed Monday 2027-12-27 and Boxing Day 2027-12-26 (Sunday) is
+# observed Tuesday 2027-12-28 — both closed.
 ASX_HOLIDAYS: dict[int, dict[date, str]] = {
     2026: {
         date(2026, 1, 1): "New Year's Day",
@@ -54,12 +58,13 @@ ASX_HOLIDAYS: dict[int, dict[date, str]] = {
     },
     2027: {
         date(2027, 1, 1): "New Year's Day",
+        date(2027, 1, 26): "Australia Day",
         date(2027, 3, 26): "Good Friday",
         date(2027, 3, 29): "Easter Monday",
-        date(2027, 4, 26): "ANZAC Day (observed)",
         date(2027, 6, 14): "King's Birthday",
         date(2027, 12, 25): "Christmas Day",
-        date(2027, 12, 27): "Boxing Day (observed)",
+        date(2027, 12, 27): "Christmas Day (observed)",
+        date(2027, 12, 28): "Boxing Day (observed)",
     },
 }
 
@@ -80,6 +85,23 @@ ASX_EARLY_CLOSE: dict[int, dict[date, str]] = {
 #: this year are treated as unverified (NOT_APPLICABLE for strict
 #: checks) until the calendar is extended.
 CALENDAR_COVERAGE_END_YEAR = 2027
+
+
+def as_utc_aware(ts: datetime | None) -> datetime | None:
+    """Normalize a timestamp read from Spark to aware UTC.
+
+    PySpark ``collect()`` returns NAIVE datetimes (the JVM timestamp
+    has no zone), while this module assumes aware datetimes
+    everywhere. A naive value is therefore UTC, not an error — attach
+    UTC instead of crashing on a naive/aware comparison. An aware
+    value is converted to UTC so set membership against the UTC
+    expected slots works regardless of the source zone.
+    """
+    if ts is None:
+        return None
+    if ts.tzinfo is None:
+        return ts.replace(tzinfo=UTC)
+    return ts.astimezone(UTC)
 
 
 def session_kind(day: date) -> str:
@@ -264,6 +286,12 @@ def evaluate_freshness(
       event-time currency; ingestion lag is reported alongside it so
       source delay and pipeline backlog are distinguishable.
     """
+    # Spark collect() returns naive datetimes; normalize at the
+    # boundary so a naive read never crashes the aware arithmetic.
+    last_event_ts = as_utc_aware(last_event_ts)
+    last_ingested_at = as_utc_aware(last_ingested_at)
+    now = as_utc_aware(now)
+    assert now is not None
     state = session_state(now)
     ingestion_lag = None
     if last_ingested_at is not None:
@@ -475,6 +503,9 @@ def detect_cdf_stall(
     - Cursor behind with no progress for longer than the stall
       window: FAIL.
     """
+    last_progress_at = as_utc_aware(last_progress_at)
+    now = as_utc_aware(now)
+    assert now is not None
     if cursor is not None and cursor > current_version:
         return CdfStall(
             consumer=consumer,
@@ -568,6 +599,21 @@ def check_gold_correction_complete(
     or a value outside tolerance fails that leg. Warm-up NULLs are
     expected values, not failures — ``expected_ma`` carries them.
     """
+    # Spark collect() returns naive datetimes; normalize so the
+    # comparisons below never mix naive and aware values.
+    bar_ts = as_utc_aware(bar_ts)
+    assert bar_ts is not None
+    if fact_row is not None and fact_row.get("bar_ts") is not None:
+        fact_row = {**fact_row, "bar_ts": as_utc_aware(fact_row["bar_ts"])}
+    expected_ma = [
+        (as_utc_aware(ts), ma5, ma20) for ts, ma5, ma20 in expected_ma
+    ]
+    ma_rows = [
+        {**row, "bar_ts": as_utc_aware(row["bar_ts"])}
+        if row.get("bar_ts") is not None
+        else row
+        for row in ma_rows
+    ]
     mismatched: list[str] = []
     fact_ok = (
         fact_row is not None
@@ -742,6 +788,8 @@ def backlog_summary(items: list[dict[str, Any]], now: datetime) -> BacklogSummar
     oldest PENDING or APPROVED item (RUNNING items are already being
     worked). ``now`` must be timezone-aware.
     """
+    now = as_utc_aware(now)
+    assert now is not None
     by_status: dict[str, int] = {}
     oldest_age: float | None = None
     oldest_id: str | None = None
@@ -749,7 +797,9 @@ def backlog_summary(items: list[dict[str, Any]], now: datetime) -> BacklogSummar
         status = item["status"]
         by_status[status] = by_status.get(status, 0) + 1
         if status in ("PENDING", "APPROVED"):
-            detected = item["detected_at"]
+            detected = as_utc_aware(item["detected_at"])
+            if detected is None:
+                continue
             age = (now - detected).total_seconds() / 60.0
             if oldest_age is None or age > oldest_age:
                 oldest_age = age
@@ -794,8 +844,14 @@ def reconcile_session(
     the session but not an expected slot) are also reported. Neither
     is ever fabricated or silently dropped.
     """
-    expected = set(expected_slots)
-    actual = set(actual_bar_ts)
+    # Spark collect() returns naive datetimes; normalize both sides
+    # so set membership never compares naive against aware.
+    expected = {
+        ts for ts in (as_utc_aware(t) for t in expected_slots) if ts is not None
+    }
+    actual = {
+        ts for ts in (as_utc_aware(t) for t in actual_bar_ts) if ts is not None
+    }
     missing = tuple(sorted(expected - actual))
     unexpected = tuple(sorted(actual - expected))
     status = "OK" if not missing and not unexpected else "GAP"
@@ -831,6 +887,13 @@ ALERT_TYPES: dict[str, str] = {
 #: Initial dev threshold for backlog aging alerts (plan §7.2: propose
 #: an initial dev value only; tune after observing real workloads).
 DEFAULT_BACKLOG_AGE_THRESHOLD_MINUTES = 24 * 60
+
+#: MA5/MA20 publication window (Phase 3: the gold_ma consumer is an
+#: hourly CDF incremental batch, not a stream). A correction is only
+#: expected in the MA table after the next hourly MA run, so the
+#: correction-completeness check must not judge the MA leg before
+#: this window has passed since the correction completed.
+MA_PUBLICATION_WINDOW_MINUTES = 60
 
 #: Alert notification dedup window (plan §4.5): 24 hours per alert
 #: type/entity. Independent of the 24-hour late-data window.
@@ -870,6 +933,7 @@ def evaluate_alerts(
     correction_checks: list[GoldCorrectionCheck] | None = None,
     conflicts: list[dict[str, Any]] | None = None,
     source_unavailable: list[dict[str, Any]] | None = None,
+    pipeline_failures: list[dict[str, Any]] | None = None,
 ) -> list[AlertEvent]:
     """Map check outcomes to alert events (pure, testable).
 
@@ -878,6 +942,17 @@ def evaluate_alerts(
     Historical Backfill or bypasses operator approval.
     """
     events: list[AlertEvent] = []
+    for failure in pipeline_failures or []:
+        events.append(
+            AlertEvent(
+                alert_type="PIPELINE_FAILED",
+                entity=str(failure.get("pipeline", "unknown")),
+                message=str(
+                    failure.get("details", "pipeline run failed")
+                ),
+                severity=ALERT_TYPES["PIPELINE_FAILED"],
+            )
+        )
     for outcome in freshness or []:
         if outcome.status == STALE:
             alert_type = (
