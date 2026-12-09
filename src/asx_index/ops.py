@@ -458,6 +458,15 @@ def update_work_item_status(
     )
 
 
+def _sql_literal(value: str) -> str:
+    """Escape a string for interpolation into a SQL string literal.
+
+    Doubles single quotes (the SQL escaping rule); callers must still
+    only interpolate values, never SQL fragments.
+    """
+    return value.replace("'", "''")
+
+
 def raise_alert(
     spark: Any,
     ops: str,
@@ -504,12 +513,20 @@ def raise_alert(
         f"""SELECT alert_id, first_seen_at, last_seen_at,
                    occurrence_count
             FROM {ops}.ops.alerts
-            WHERE dedup_key = '{dedup_key}' AND status = 'OPEN'"""
+            WHERE dedup_key = '{_sql_literal(dedup_key)}' AND status = 'OPEN'"""
     ).collect()
     for row in existing:
         last_seen = row["last_seen_at"]
         if last_seen is not None and isinstance(last_seen, datetime):
-            last_seen_dt = last_seen
+            # Spark collect() returns naive datetimes; a naive
+            # last_seen compared against aware ``checked_at`` raises
+            # TypeError and the second alert for the same dedup key
+            # crashes. A naive value is UTC.
+            last_seen_dt = (
+                last_seen
+                if last_seen.tzinfo is not None
+                else last_seen.replace(tzinfo=UTC)
+            )
         else:
             last_seen_dt = None
         if last_seen_dt is not None and (
@@ -522,7 +539,7 @@ def raise_alert(
                         last_seen_at = TIMESTAMP
                           '{checked_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")}',
                         message = '{clean_message.replace("'", "''")}'
-                    WHERE alert_id = '{alert_id}'"""
+                    WHERE alert_id = '{_sql_literal(str(alert_id))}'"""
             )
             return {
                 "alert_id": alert_id,
@@ -569,7 +586,7 @@ def set_alert_status(
         raise ValueError(f"unknown alert status: {new_status!r}")
     rows = spark.sql(  # type: ignore[attr-defined]
         f"""SELECT status FROM {ops}.ops.alerts
-            WHERE alert_id = '{alert_id}'"""
+            WHERE alert_id = '{_sql_literal(alert_id)}'"""
     ).collect()
     if not rows:
         raise ValueError(f"unknown alert_id: {alert_id!r}")
@@ -585,7 +602,7 @@ def set_alert_status(
         )
     spark.sql(  # type: ignore[attr-defined]
         f"""UPDATE {ops}.ops.alerts SET status = '{new_status}'
-            WHERE alert_id = '{alert_id}'"""
+            WHERE alert_id = '{_sql_literal(alert_id)}'"""
     )
 
 
@@ -653,6 +670,13 @@ def ensure_monitoring_tables(spark: Any, catalog: str) -> None:
             status STRING NOT NULL
         ) USING DELTA"""
     )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.monitoring_metrics (
+            metric_id STRING NOT NULL, metric_name STRING NOT NULL,
+            metric_value DOUBLE, checked_at TIMESTAMP NOT NULL,
+            run_id STRING, details STRING
+        ) USING DELTA"""
+    )
     ensure_alerts_table(spark, catalog)
 
 
@@ -698,6 +722,30 @@ def write_integrity_result(spark: Any, catalog: str, row: dict[str, Any]) -> Non
         f"""MERGE INTO {catalog}.ops.integrity_results AS t
             USING integrity_batch AS s
             ON t.check_id = s.check_id
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+@with_delta_retry()
+def write_monitoring_metric(
+    spark: Any, catalog: str, row: dict[str, Any]
+) -> None:
+    """MERGE one monitoring metric row by metric_id (idempotent).
+
+    One row per (metric, check minute); a re-run in the same minute
+    replaces instead of double-counting. Explicit
+    ``MONITORING_METRIC_SCHEMA``: ``metric_value`` is usually None
+    for percentile metrics with no sample yet.
+    """
+    from asx_index.schema import MONITORING_METRIC_SCHEMA
+
+    df = spark.createDataFrame([row], schema=MONITORING_METRIC_SCHEMA)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("monitoring_metric_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.monitoring_metrics AS t
+            USING monitoring_metric_batch AS s
+            ON t.metric_id = s.metric_id
             WHEN MATCHED THEN UPDATE SET *
             WHEN NOT MATCHED THEN INSERT *"""
     )
