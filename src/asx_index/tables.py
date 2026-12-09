@@ -19,8 +19,12 @@ Rules that govern this module (ADR-001–005, phase-3 plan §5–§6):
   within the same topic-partition**. A stale replay (offset <= accepted
   offset) never overwrites a newer accepted row. A newly re-published
   stale Yahoo bar gets a new Kafka offset but must NOT gain authority
-  from it — only an approved override (no Kafka offset, audited replay
-  id) bypasses the offset guard, never DQ.
+  from it — only an approved Yahoo override (topic ``"yahoo"``,
+  sentinel offset -1, audited replay id) bypasses the offset guard,
+  never DQ, and only for the approved selected keys. The override is
+  persisted on the Silver row (``override_replay_id``) so a later
+  Kafka/Bronze replay cannot silently undo the correction by plain
+  offset ordering (Phase 5 audit H1).
 - Cross-partition same-key changed values are a **conflict**: recorded,
   never silently resolved by picking the larger offset.
 - No ``.withWatermark()`` / ``.dropDuplicates()`` as Silver dedup.
@@ -72,6 +76,30 @@ SOURCE_LAG_ALLOWANCE_MINUTES = 30
 NORMAL = "normal"
 AUTOMATIC_LATE = "automatic_late"
 HISTORICAL_PENDING = "historical_pending"
+
+#: Yahoo direct-backfill provenance (Phase 5): a Yahoo source read has
+#: no Kafka offset, so it uses topic ``"yahoo"`` and this sentinel.
+#: Only a row with this provenance, inside an approved replay, may
+#: supersede Kafka-offset precedence (plan §9.3, audit H1).
+YAHOO_TOPIC = "yahoo"
+YAHOO_SENTINEL_OFFSET = -1
+
+
+def is_yahoo_override(topic: str, offset: int, approved_override: bool) -> bool:
+    """True only for an approved Yahoo-override row.
+
+    ``approved_override`` on its own bypasses AGE ROUTING only (a valid
+    >24h bar may land in Silver instead of a work item). The offset
+    guard is bypassed only when the row is Yahoo-sourced — topic
+    ``"yahoo"``, sentinel offset -1 — inside an approved replay.
+    Ordinary Kafka/Bronze replay remains subject to original-offset
+    ordering, however it was approved.
+    """
+    return (
+        approved_override
+        and topic == YAHOO_TOPIC
+        and offset == YAHOO_SENTINEL_OFFSET
+    )
 
 
 @dataclass(frozen=True)
@@ -149,14 +177,27 @@ class SilverCandidate:
     # offset is NOT authoritative. Only an approved override may let
     # one supersede a newer accepted row. Missing marker = "normal".
     ingestion_mode: str = "normal"
-    # Approved Historical Backfill override (Phase 5): no Kafka offset,
-    # audited replay id. Bypasses the offset guard only, never DQ.
+    # Approved Historical Backfill override (Phase 5): bypasses AGE
+    # ROUTING only — a valid >24h bar lands in Silver instead of a
+    # work item. It does NOT bypass the offset guard on its own; only
+    # a Yahoo-override row (see ``is_yahoo_override``) may supersede
+    # Kafka-offset precedence. Never bypasses DQ.
     approved_override: bool = False
     replay_run_id: str | None = None
+    # Durable approved-Yahoo-override marker (Phase 5 audit H1): the
+    # replay id that wrote this row, or None for ordinary rows. It is
+    # persisted on the Silver row so a later Kafka/Bronze replay
+    # cannot silently beat the correction by plain offset ordering.
+    override_replay_id: str | None = None
 
     @property
     def key(self) -> tuple[str, datetime]:
         return (self.symbol, self.bar_ts)
+
+    @property
+    def is_yahoo_override(self) -> bool:
+        """True when this row may supersede offset precedence."""
+        return is_yahoo_override(self.topic, self.offset, self.approved_override)
 
     @property
     def values(self) -> tuple[float, float, float, float, int | None]:
@@ -259,17 +300,36 @@ RESOLUTION_CONFLICT = "conflict"  # cross-partition changed values
 def resolve_against_accepted(
     candidate: SilverCandidate, accepted: SilverCandidate | None
 ) -> str:
-    """Decide what one candidate does to the accepted Silver row."""
+    """Decide what one candidate does to the accepted Silver row.
+
+    Order matters (Phase 5 audit H1): ``approved_override`` bypasses
+    AGE ROUTING only. The offset guard is bypassed only by an approved
+    Yahoo-override row (topic ``"yahoo"``, sentinel offset -1); and a
+    Silver row written by such an override (``override_replay_id``
+    set) cannot be beaten by plain offset ordering — only a newer
+    approved Yahoo override may supersede it. Ordinary Kafka/Bronze
+    replay remains subject to original-offset ordering.
+    """
     if accepted is None:
         return RESOLUTION_UPDATE
     if candidate.values == accepted.values:
         return RESOLUTION_NOOP
-    if candidate.approved_override:
+    # Approved Yahoo override: the only path that supersedes
+    # Kafka-offset precedence (plan §9.3), for the approved keys.
+    # Its sentinel offset (-1) is never compared against real offsets.
+    if candidate.is_yahoo_override:
         return RESOLUTION_UPDATE
+    # A row written by an approved Yahoo override cannot be beaten by
+    # plain offset ordering: a later Bronze/Kafka record (any real
+    # offset > -1) would otherwise silently undo the correction.
+    if accepted.override_replay_id is not None:
+        return RESOLUTION_STALE
     # Audit M3: a re-published stale bar's new Kafka offset is not
     # authoritative. Without an approved override it is stale, even
-    # when its offset is larger than the accepted row's.
-    if candidate.ingestion_mode == "replay":
+    # when its offset is larger than the accepted row's. An APPROVED
+    # replay is subject to normal offset ordering below — the
+    # approval bypasses age routing only (audit H1).
+    if candidate.ingestion_mode == "replay" and not candidate.approved_override:
         return RESOLUTION_STALE
     if candidate.partition != accepted.partition:
         return RESOLUTION_CONFLICT
@@ -471,8 +531,10 @@ __all__ = [
     "DedupConflict",
     "DedupResult",
     "MaRow",
+    "SilverBatchBuild",
     "SilverCandidate",
     "apply_silver_batch",
+    "build_silver_batch",
     "candidate_fingerprint",
     "classify_arrival",
     "compute_daily_aggregate",
@@ -481,6 +543,7 @@ __all__ = [
     "fully_published_version",
     "gate_candidate_id",
     "historical_work_item_id",
+    "is_yahoo_override",
     "recompute_ma_after_change",
     "resolve_against_accepted",
     "validate_cursor_advance",
@@ -525,8 +588,17 @@ def ensure_tables(spark: object, catalog: str) -> None:
             low DOUBLE NOT NULL, close DOUBLE NOT NULL,
             volume BIGINT, ingested_at TIMESTAMP,
             topic STRING, partition INT, offset BIGINT,
-            kafka_timestamp TIMESTAMP, fingerprint STRING
+            kafka_timestamp TIMESTAMP, fingerprint STRING,
+            override_replay_id STRING
         ) USING DELTA TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')"""
+    )
+    # The Bronze notebook runs ensure_tables on Databricks, so the
+    # Silver table may already exist from before the override marker
+    # was added (Phase 5 audit H1): add the column idempotently.
+    # Existing rows get NULL (ordinary rows — no override).
+    sql(
+        f"""ALTER TABLE {catalog}.silver.asx_index_5m
+            ADD COLUMN IF NOT EXISTS override_replay_id STRING"""
     )
     sql(
         f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.fact_asx_index_5m (
@@ -567,71 +639,52 @@ def ensure_tables(spark: object, catalog: str) -> None:
     ensure_dq_tables(spark, catalog)
 
 
-def merge_silver(
-    batch_df: object,
-    catalog: str,
-    *,
-    batch_id: int | None = None,
-    run_id: str | None = None,
-    rules: Any | None = None,
-    approved_override: bool = False,
-) -> dict:
-    """Idempotently MERGE one Bronze micro-batch into Silver.
+@dataclass
+class SilverBatchBuild:
+    """Parsed + classified candidates for one batch (before resolution).
 
-    ``batch_df`` is the Bronze streaming batch (Kafka key/value/topic/
-    partition/offset/timestamp). Shared parse + DQ evaluation
-    (``dq.evaluate_payload``) runs in Python; the winners are written
-    with a Delta MERGE on (symbol, bar_ts). Valid >24h bars become
-    historical work items; invalid payloads go to ``ops.quarantine``
-    and unresolved ADR-001 correction conflicts are quarantined for
-    review — never silently resolved. Per-rule metrics are written to
-    ``ops.dq_results`` with deterministic evaluation ids. If any record
-    fails a ``fail``-action rule, evidence is recorded first and then
-    :class:`asx_index.dq.DataQualityError` is raised (never swallowed).
-
-    ``batch_id`` (the foreachBatch id) and ``run_id`` make the DQ
-    evaluation ids deterministic. When omitted, ``batch_id`` defaults
-    to ``"unknown"`` and ``run_id`` to ``None`` — there is no fallback
-    to the batch's offset range, so every batch without them hashes
-    to the same evaluation ids and each batch's ``dq_results`` MERGE
-    overwrites the previous batch's rows. Callers must pass
-    ``batch_id`` (and a ``run_id`` when one exists) to keep per-batch
-    DQ history. ``approved_override`` is the Phase 5
-    Historical Backfill approval flag, wired here so the Phase 4
-    quarantine-review tool can reprocess an approved record: a valid
-    >24h bar is then inserted into Silver (with the offset guard
-    bypassed via ``SilverCandidate.approved_override``) instead of
-    being routed to a work item again. It never bypasses DQ — the
-    same rules run either way. Returns a summary dict of counts.
-
-    NOTE: no ``.withWatermark()`` and no ``.dropDuplicates()`` are used
-    as Silver dedup — correctness comes from foreachBatch + deterministic
-    dedup + MERGE (phase-3 plan §5.2). Age is routing, never a DQ
-    failure: a valid >24h bar is never quarantined merely for age.
+    Produced by :func:`build_silver_batch`, the single parse/DQ/
+    classify path shared by ``merge_silver`` and the Historical
+    Backfill conflict preview — no second transformation path.
     """
 
+    candidates: list[SilverCandidate]
+    quarantine_records: list
+    pending_items: list[dict]
+    evaluations: list
+    failed_payloads: list
+    counts: dict[str, int]
+    active_rules: tuple
+
+
+def build_silver_batch(
+    rows: list,
+    *,
+    rules: Any | None = None,
+    approved_override: bool = False,
+    run_id: str | None = None,
+    now: datetime | None = None,
+) -> SilverBatchBuild:
+    """Parse + DQ + classify collected batch rows into Silver candidates.
+
+    Shared parse/DQ/classify path (``dq.evaluate_payload`` runs in
+    Python; the winners are resolved later by ``apply_silver_batch``).
+    ``approved_override`` bypasses AGE ROUTING only: a valid >24h bar
+    becomes a candidate instead of a historical work item. It never
+    bypasses DQ, and it never bypasses the offset guard on its own —
+    only a Yahoo-override row (``is_yahoo_override``) may supersede
+    Kafka-offset precedence, and its durable marker is set on the
+    candidate (``override_replay_id``) so the Silver row records it.
+    """
     from asx_index.dq import (
-        ACTION_FAIL,
         DISPOSITION_FAILED,
         DISPOSITION_WARNED,
-        DataQualityError,
-        conflict_quarantine_record,
         default_rules,
-        dq_result_rows,
         evaluate_payload,
-        quarantine_bad_rows,
-        summarize_evaluations,
     )
-    from asx_index.ops import ensure_dq_tables, ensure_ops_tables, write_dq_results
 
-    spark = batch_df.sql_ctx.sparkSession  # type: ignore[attr-defined]
-    ensure_ops_tables(spark, catalog)
-    ensure_dq_tables(spark, catalog)
-    now = datetime.now(UTC)
-    rows = batch_df.collect()  # type: ignore[attr-defined]
+    now = now or datetime.now(UTC)
     active_rules = tuple(rules) if rules is not None else default_rules()
-    dataset = f"{catalog}.silver.asx_index_5m"
-    batch_label = batch_id if batch_id is not None else "unknown"
     candidates: list[SilverCandidate] = []
     quarantine_records: list = []
     pending_items: list[dict] = []
@@ -697,10 +750,19 @@ def merge_silver(
             # applies to every candidate in this batch, not only to
             # >24h bars — a backfill interval may also contain recent
             # bars, and an approved replay must be able to correct
-            # them. DQ still ran above; the flag bypasses the offset
-            # guard only.
+            # them. DQ still ran above; the flag bypasses AGE ROUTING
+            # only. The offset guard is bypassed only by a Yahoo
+            # override row (audit H1); its durable marker is set
+            # below so the Silver row records it.
             approved_override=approved_override,
             replay_run_id=run_id if approved_override else None,
+            override_replay_id=(
+                run_id
+                if is_yahoo_override(
+                    row["topic"], row["offset"], approved_override
+                )
+                else None
+            ),
         )
         if (
             classification.category == HISTORICAL_PENDING
@@ -736,6 +798,95 @@ def merge_silver(
             )
             continue
         candidates.append(candidate)
+    return SilverBatchBuild(
+        candidates=candidates,
+        quarantine_records=quarantine_records,
+        pending_items=pending_items,
+        evaluations=evaluations,
+        failed_payloads=failed_payloads,
+        counts=counts,
+        active_rules=active_rules,
+    )
+
+
+def merge_silver(
+    batch_df: object,
+    catalog: str,
+    *,
+    batch_id: int | None = None,
+    run_id: str | None = None,
+    rules: Any | None = None,
+    approved_override: bool = False,
+) -> dict:
+    """Idempotently MERGE one Bronze micro-batch into Silver.
+
+    ``batch_df`` is the Bronze streaming batch (Kafka key/value/topic/
+    partition/offset/timestamp). Shared parse + DQ evaluation
+    (``dq.evaluate_payload``) runs in Python; the winners are written
+    with a Delta MERGE on (symbol, bar_ts). Valid >24h bars become
+    historical work items; invalid payloads go to ``ops.quarantine``
+    and unresolved ADR-001 correction conflicts are quarantined for
+    review — never silently resolved. Per-rule metrics are written to
+    ``ops.dq_results`` with deterministic evaluation ids. If any record
+    fails a ``fail``-action rule, evidence is recorded first and then
+    :class:`asx_index.dq.DataQualityError` is raised (never swallowed).
+
+    ``batch_id`` (the foreachBatch id) and ``run_id`` make the DQ
+    evaluation ids deterministic. When omitted, ``batch_id`` defaults
+    to ``"unknown"`` and ``run_id`` to ``None`` — there is no fallback
+    to the batch's offset range, so every batch without them hashes
+    to the same evaluation ids and each batch's ``dq_results`` MERGE
+    overwrites the previous batch's rows. Callers must pass
+    ``batch_id`` (and a ``run_id`` when one exists) to keep per-batch
+    DQ history. ``approved_override`` is the Phase 5
+    Historical Backfill approval flag, wired here so the Phase 4
+    quarantine-review tool can reprocess an approved record: a valid
+    >24h bar is then inserted into Silver instead of being routed to
+    a work item again. It bypasses AGE ROUTING only — never DQ, and
+    never the offset guard on its own. Only a Yahoo-override row
+    (topic ``"yahoo"``, sentinel offset -1, ``is_yahoo_override``)
+    may supersede Kafka-offset precedence, and its durable marker
+    (``override_replay_id``) is persisted on the Silver row so a
+    later Kafka/Bronze replay cannot silently undo the correction
+    (Phase 5 audit H1). Returns a summary dict of counts.
+
+    NOTE: no ``.withWatermark()`` and no ``.dropDuplicates()`` are used
+    as Silver dedup — correctness comes from foreachBatch + deterministic
+    dedup + MERGE (phase-3 plan §5.2). Age is routing, never a DQ
+    failure: a valid >24h bar is never quarantined merely for age.
+    """
+
+    from asx_index.dq import (
+        ACTION_FAIL,
+        DataQualityError,
+        conflict_quarantine_record,
+        dq_result_rows,
+        quarantine_bad_rows,
+        summarize_evaluations,
+    )
+    from asx_index.ops import ensure_dq_tables, ensure_ops_tables, write_dq_results
+
+    spark = batch_df.sql_ctx.sparkSession  # type: ignore[attr-defined]
+    ensure_ops_tables(spark, catalog)
+    ensure_dq_tables(spark, catalog)
+    now = datetime.now(UTC)
+    rows = batch_df.collect()  # type: ignore[attr-defined]
+    dataset = f"{catalog}.silver.asx_index_5m"
+    batch_label = batch_id if batch_id is not None else "unknown"
+    built = build_silver_batch(
+        rows,
+        rules=rules,
+        approved_override=approved_override,
+        run_id=run_id,
+        now=now,
+    )
+    candidates = built.candidates
+    quarantine_records = built.quarantine_records
+    pending_items = built.pending_items
+    evaluations = built.evaluations
+    failed_payloads = built.failed_payloads
+    counts = built.counts
+    active_rules = built.active_rules
 
     accepted = _read_silver_accepted(spark, catalog, candidates)
     outcome = apply_silver_batch(candidates, accepted)
@@ -826,7 +977,8 @@ def _read_silver_accepted(
     )
     rows = spark.sql(  # type: ignore[attr-defined]
         f"""SELECT symbol, bar_ts, open, high, low, close, volume,
-            topic, partition, offset, kafka_timestamp
+            topic, partition, offset, kafka_timestamp,
+            override_replay_id
             FROM {catalog}.silver.asx_index_5m
             WHERE (symbol, UNIX_TIMESTAMP(bar_ts)) IN ({keys})"""
     ).collect()
@@ -847,6 +999,10 @@ def _read_silver_accepted(
             partition=r["partition"],
             offset=r["offset"],
             kafka_timestamp=r["kafka_timestamp"],
+            # Durable approved-Yahoo-override marker (audit H1): a
+            # row written by an approved Yahoo override cannot be
+            # beaten by plain offset ordering.
+            override_replay_id=r["override_replay_id"],
         )
     return accepted
 
@@ -858,8 +1014,13 @@ def _merge_winners(
     """Delta MERGE of winning candidates into Silver (temp view).
 
     Transient concurrent-write conflicts are retried (5 total
-    attempts, Phase 5); permanent failures fail fast.
+    attempts, Phase 5); permanent failures fail fast. The explicit
+    ``SILVER_WINNERS_SCHEMA`` keeps all-None columns (``volume``,
+    ``kafka_timestamp``, ``override_replay_id``) typed instead of
+    NullType (Phase 5 audit M1).
     """
+    from asx_index.schema import SILVER_WINNERS_SCHEMA
+
     data = [
         (
             w.symbol,
@@ -875,26 +1036,13 @@ def _merge_winners(
             w.offset,
             w.kafka_timestamp,
             w.to_bar_record().fingerprint(),
+            w.override_replay_id,
         )
         for w in winners
     ]
     df = spark.createDataFrame(  # type: ignore[attr-defined]
         data,
-        schema=[
-            "symbol",
-            "bar_ts",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-            "ingested_at",
-            "topic",
-            "partition",
-            "offset",
-            "kafka_timestamp",
-            "fingerprint",
-        ],
+        schema=SILVER_WINNERS_SCHEMA,
     )
     df.createOrReplaceTempView("silver_winners")
     spark.sql(  # type: ignore[attr-defined]
@@ -910,8 +1058,15 @@ def _merge_winners(
 def _merge_work_items(
     spark: object, catalog: str, rows: list[dict]
 ) -> None:
-    """MERGE historical work items by work_item_id (idempotent)."""
-    df = spark.createDataFrame(rows)  # type: ignore[attr-defined]
+    """MERGE historical work items by work_item_id (idempotent).
+
+    Explicit ``WORK_ITEM_SCHEMA`` (audit M1): the nullable audit
+    columns (``approved_by``, ``replay_run_id``, ``completed_at``,
+    ``error_details``) are usually all None in a batch.
+    """
+    from asx_index.schema import WORK_ITEM_SCHEMA
+
+    df = spark.createDataFrame(rows, schema=WORK_ITEM_SCHEMA)  # type: ignore[attr-defined]
     df.createOrReplaceTempView("work_items_batch")
     spark.sql(  # type: ignore[attr-defined]
         f"""MERGE INTO {catalog}.ops.historical_work_items AS t
@@ -1303,6 +1458,13 @@ def apply_gold_fact(
 
 
 def _merge_fact_snapshot(spark: object, catalog: str, rows: list) -> None:
+    """MERGE pre-computed, gate-checked fact rows into Gold.
+
+    Explicit ``FACT_CANDIDATE_SCHEMA`` (audit M1): ``volume`` is None
+    for every bar of an index, so an inferred schema would be NullType.
+    """
+    from asx_index.schema import FACT_CANDIDATE_SCHEMA
+
     data = [
         (
             r["symbol"],
@@ -1323,19 +1485,7 @@ def _merge_fact_snapshot(spark: object, catalog: str, rows: list) -> None:
         return
     df = spark.createDataFrame(  # type: ignore[attr-defined]
         data,
-        schema=[
-            "symbol",
-            "bar_ts",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-            "topic",
-            "partition",
-            "offset",
-            "fingerprint",
-        ],
+        schema=FACT_CANDIDATE_SCHEMA,
     )
     df.createOrReplaceTempView("fact_candidate")
     spark.sql(  # type: ignore[attr-defined]
@@ -1467,10 +1617,16 @@ def _compute_daily_rows(
 def _merge_daily_rows(
     spark: object, catalog: str, rows_out: list[dict]
 ) -> None:
-    """MERGE pre-computed, gate-checked daily rows into Gold."""
+    """MERGE pre-computed, gate-checked daily rows into Gold.
+
+    Explicit ``DAILY_CANDIDATE_SCHEMA`` (audit M1): ``volume`` is
+    None whenever any contributing bar's volume is missing.
+    """
+    from asx_index.schema import DAILY_CANDIDATE_SCHEMA
+
     if not rows_out:
         return
-    df = spark.createDataFrame(rows_out)  # type: ignore[attr-defined]
+    df = spark.createDataFrame(rows_out, schema=DAILY_CANDIDATE_SCHEMA)  # type: ignore[attr-defined]
     df.createOrReplaceTempView("daily_candidate")
     spark.sql(  # type: ignore[attr-defined]
         f"""MERGE INTO {catalog}.gold.agg_daily_asx_index AS t
@@ -1591,7 +1747,12 @@ def _merge_ma_rows(
     """MERGE pre-computed, gate-checked MA rows into Gold.
 
     Accepts plain dicts (the gated candidate) or ``MaRow`` objects.
+    Explicit ``MA_CANDIDATE_SCHEMA`` (audit M1): ``ma5``/``ma20`` are
+    None for every row during warm-up, so an inferred schema would
+    be NullType.
     """
+    from asx_index.schema import MA_CANDIDATE_SCHEMA
+
     if not ma_rows:
         return
     data = [
@@ -1604,7 +1765,7 @@ def _merge_ma_rows(
         for row in ma_rows
     ]
     df = spark.createDataFrame(  # type: ignore[attr-defined]
-        data, schema=["symbol", "bar_ts", "ma5", "ma20"]
+        data, schema=MA_CANDIDATE_SCHEMA
     )
     df.createOrReplaceTempView("ma_candidate")
     spark.sql(  # type: ignore[attr-defined]
