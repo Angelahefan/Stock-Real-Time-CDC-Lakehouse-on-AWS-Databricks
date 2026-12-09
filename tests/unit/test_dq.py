@@ -324,6 +324,34 @@ def test_evaluation_id_is_deterministic_and_scoped() -> None:
     )
 
 
+def test_dq_result_rows_differ_across_batch_ids() -> None:
+    """H3: different batch_ids must hash to different evaluation ids.
+
+    evaluation_id_for alone already proves the hash differs; this
+    proves the ids that actually get MERGEd into ops.dq_results
+    differ per batch, so one batch cannot overwrite another batch's
+    DQ history (before the fix, every batch without batch_id hashed
+    to the same "unknown" ids).
+    """
+    result = summarize_evaluations(
+        [evaluate_record(_payload(), default_rules())]
+    )
+    kwargs = {
+        "dataset": "asx_dev.silver.asx_index_5m",
+        "run_id": None,
+        "rules": default_rules(),
+        "result": result,
+        "evaluated_at": BAR_TS,
+    }
+    ids_b1 = {r["evaluation_id"] for r in dq_result_rows(batch_id=1, **kwargs)}
+    ids_b2 = {r["evaluation_id"] for r in dq_result_rows(batch_id=2, **kwargs)}
+    assert ids_b1 and ids_b1.isdisjoint(ids_b2)
+    # The same batch replays to the same ids (idempotent MERGE target).
+    assert {
+        r["evaluation_id"] for r in dq_result_rows(batch_id=1, **kwargs)
+    } == ids_b1
+
+
 def test_dq_result_rows_include_pass_rows_and_rejected_counts() -> None:
     evaluations = [
         evaluate_record(_payload(), default_rules()),
