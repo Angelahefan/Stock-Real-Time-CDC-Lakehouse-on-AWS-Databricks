@@ -5,6 +5,13 @@ at ``KAFKA_BOOTSTRAP_SERVERS`` (local-dev default ``localhost:9092``).
 Nothing here runs in a normal unit-test pass, and no live round trip is
 ever claimed without a real broker answering.
 
+All clients are built from the shared
+:func:`ingestion.intraday_index_ingest.get_kafka_client_config`, so the
+same test runs against a local plaintext broker and against a cloud
+broker (Aiven SASL_SSL/PLAIN) when ``KAFKA_SASL_USERNAME`` /
+``KAFKA_SASL_PASSWORD`` / ``KAFKA_SSL_CA_LOCATION`` are set in the
+environment. Credentials are never written in this file.
+
 The test publishes two fixture bars to a dedicated test topic
 ``asx_index_5m_test`` (never the real ``asx_index_5m`` topic), then
 independently consumes them and compares topic / key / partition /
@@ -31,6 +38,7 @@ from confluent_kafka.admin import AdminClient, NewTopic
 from ingestion.intraday_index_ingest import (
     Bar,
     get_bootstrap_servers,
+    get_kafka_client_config,
     serialize_bar,
     verify_topic_partitions,
 )
@@ -73,7 +81,9 @@ def _ensure_topic(admin: AdminClient, topic: str, timeout: float = 15.0) -> None
 
 
 def test_ingestion_kafka_round_trip(broker) -> None:
-    admin = AdminClient({"bootstrap.servers": broker})
+    admin = AdminClient(
+        get_kafka_client_config(broker, client_id="asx-index-ingest-test")
+    )
     _ensure_topic(admin, TEST_TOPIC)
 
     # The real dev topic, when it exists, must have exactly one partition.
@@ -95,12 +105,7 @@ def test_ingestion_kafka_round_trip(broker) -> None:
     expected = {serialize_bar(bar) for bar in bars}
 
     producer = Producer(
-        {
-            "bootstrap.servers": broker,
-            "client.id": "asx-index-ingest-test",
-            "acks": "all",
-            "enable.idempotence": True,
-        }
+        get_kafka_client_config(broker, client_id="asx-index-ingest-test")
     )
     acked: list[str] = []
     failed: list[str] = []
@@ -122,14 +127,24 @@ def test_ingestion_kafka_round_trip(broker) -> None:
     assert len(acked) == 2
 
     group_id = f"asx-index-test-{uuid.uuid4()}"
-    consumer = Consumer(
+    # The shared helper adds producer-only keys (acks, idempotence) that
+    # a Consumer config rejects, so strip them here; the connection and
+    # SASL settings are shared.
+    consumer_config = {
+        key: value
+        for key, value in get_kafka_client_config(
+            broker, client_id="asx-index-ingest-test"
+        ).items()
+        if key not in ("acks", "enable.idempotence")
+    }
+    consumer_config.update(
         {
-            "bootstrap.servers": broker,
             "group.id": group_id,
             "auto.offset.reset": "earliest",
             "enable.auto.commit": False,
         }
     )
+    consumer = Consumer(consumer_config)
     try:
         consumer.subscribe([TEST_TOPIC])
         received: dict[str, tuple[int, int, bytes]] = {}
