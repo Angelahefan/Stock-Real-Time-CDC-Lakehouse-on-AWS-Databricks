@@ -162,17 +162,38 @@ def test_stale_bronze_replay_never_overwrites_newer() -> None:
     assert not outcome.inserts and not outcome.updates
 
 
-def test_approved_override_updates_old_bar() -> None:
-    """An approved Historical Backfill (no Kafka offset, audited replay
-    id) may correct an old bar through the same MERGE logic."""
+def test_approved_yahoo_override_updates_old_bar() -> None:
+    """An approved Yahoo override (no Kafka offset, audited replay
+    id) may correct an old bar through the same MERGE logic. Only a
+    Yahoo-override row may supersede Kafka-offset precedence — an
+    approved Kafka/Bronze replay with an older offset stays STALE
+    (audit H1)."""
     accepted = {("^AXJO", BAR_TS): _candidate(offset=50, close=8510.0)}
     override = SilverCandidate(
-        **{**_candidate(offset=0, close=8505.0).__dict__,
-           "approved_override": True, "replay_run_id": "rb-2026-12-08-001"}
+        **{**_candidate(offset=-1, close=8505.0).__dict__,
+           "topic": "yahoo",
+           "approved_override": True,
+           "replay_run_id": "rb-2026-12-08-001",
+           "override_replay_id": "rb-2026-12-08-001"}
     )
     outcome = apply_silver_batch([override], accepted)
     assert len(outcome.updates) == 1
     assert outcome.updates[0].replay_run_id == "rb-2026-12-08-001"
+    assert outcome.updates[0].override_replay_id == "rb-2026-12-08-001"
+
+
+def test_approved_kafka_replay_does_not_update_old_bar() -> None:
+    """An approved Kafka/Bronze replay with an older offset than the
+    accepted row stays STALE — the approval bypasses age routing
+    only, never the offset guard (audit H1)."""
+    accepted = {("^AXJO", BAR_TS): _candidate(offset=50, close=8510.0)}
+    replay = SilverCandidate(
+        **{**_candidate(offset=0, close=8505.0).__dict__,
+           "approved_override": True, "replay_run_id": "rb-2026-12-08-001"}
+    )
+    outcome = apply_silver_batch([replay], accepted)
+    assert len(outcome.stale) == 1
+    assert not outcome.inserts and not outcome.updates
 
 
 def test_stale_republish_within_24h_follows_automatic_policy() -> None:
@@ -284,7 +305,11 @@ def test_approved_backfill_reuses_rules_without_age_rejection() -> None:
             volume=100,
             topic="asx_index_5m",
             partition=0,
-            offset=50,
+            # Older than the revalidated record's offset (1): the
+            # approved candidate updates by plain offset ordering.
+            # The approval itself bypasses age routing only — it
+            # never bypasses the offset guard (audit H1).
+            offset=0,
         )
     }
     outcome = apply_silver_batch([candidate], accepted)
@@ -444,12 +469,35 @@ def test_approved_yahoo_override_supersedes_replay_within_24h() -> None:
     }
     approved = SilverCandidate(
         **{
-            **_candidate(offset=100, close=8505.0).__dict__,
+            **_candidate(offset=-1, close=8505.0).__dict__,
+            "topic": "yahoo",
             "ingestion_mode": "replay",
             "approved_override": True,
             "replay_run_id": "replay:yahoo:^AXJO:2026-12-07T23:00:00Z",
+            "override_replay_id": "replay:yahoo:^AXJO:2026-12-07T23:00:00Z",
         }
     )
     outcome = apply_silver_batch([approved], accepted)
     assert len(outcome.updates) == 1
     assert outcome.updates[0].replay_run_id.startswith("replay:yahoo:")
+
+
+def test_approved_override_on_kafka_does_not_bypass_offset_guard() -> None:
+    """Approved Kafka/Bronze replay with an older offset is STALE.
+
+    The approval bypasses age routing only — only a Yahoo-override
+    row may supersede Kafka-offset precedence (audit H1).
+    """
+    from asx_index.tables import RESOLUTION_STALE, resolve_against_accepted
+
+    accepted = {("^AXJO", BAR_TS): _candidate(offset=50, close=8510.0)}
+    replay = SilverCandidate(
+        **{**_candidate(offset=0, close=8505.0).__dict__,
+           "approved_override": True, "replay_run_id": "rb-2026-12-08-001"}
+    )
+    assert resolve_against_accepted(
+        replay, accepted[("^AXJO", BAR_TS)]
+    ) == RESOLUTION_STALE
+    outcome = apply_silver_batch([replay], accepted)
+    assert len(outcome.stale) == 1
+    assert not outcome.inserts and not outcome.updates
