@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from asx_index.errors import (
@@ -49,8 +49,10 @@ __all__ = [
     "PipelineError",
     "classify_exception",
     "is_transient_delta_error",
+    "raise_alert",
     "sanitize_message",
     "sanitize_metadata",
+    "set_alert_status",
     "validate_work_item_transition",
     "with_delta_retry",
 ]
@@ -377,6 +379,22 @@ def log_run(
     return row
 
 
+def run_duration_ms(started_at: Any, ended_at: Any) -> int | None:
+    """Duration of a run in whole milliseconds (M2).
+
+    Returns None when either timestamp is missing or unparseable.
+    The ADR pipeline_runs table has no duration column, so callers
+    record the value in the run details (and it is derivable in SQL
+    from started_at/ended_at); this helper keeps the computation in
+    one tested place instead of scattered across entrypoints.
+    """
+    if started_at is None or ended_at is None:
+        return None
+    if not isinstance(started_at, datetime) or not isinstance(ended_at, datetime):
+        return None
+    return max(0, int((ended_at - started_at).total_seconds() * 1000))
+
+
 def safe_log_run(*args: Any, **kwargs: Any) -> dict[str, Any] | None:
     """Like :func:`log_run`, but a logging failure never raises.
 
@@ -440,12 +458,270 @@ def update_work_item_status(
     )
 
 
-def raise_alert(spark: Any, ops: str, alert_type: str, message: str) -> None:
-    """Write a deduplicated alert to ops.alerts.
+def raise_alert(
+    spark: Any,
+    ops: str,
+    alert_type: str,
+    message: str,
+    *,
+    dataset: str | None = None,
+    entity: str | None = None,
+    run_id: str | None = None,
+    source_check_id: str | None = None,
+    details: str | None = None,
+    now: datetime | None = None,
+    dedup_hours: int = 24,
+) -> dict[str, Any]:
+    """Write a deduplicated alert to ``ops.alerts`` (Phase 6).
 
-    Raises NotImplementedError until Phase 6 implements it.
+    ``alert_type`` must be one of the plan §9 catalog types (see
+    ``asx_index.monitoring.ALERT_TYPES``); the severity comes from
+    the catalog. ``entity`` identifies what the alert is about
+    (dataset, consumer, trading date, work item); the dedup key is
+    ``{alert_type}:{entity}``. Within the 24-hour dedup window an
+    already-OPEN alert is *updated* (occurrence_count + 1,
+    last_seen_at = now) instead of inserting a duplicate row; after
+    the window a new incident row is created. The alert id is
+    deterministic per incident window so a retried evaluation never
+    double-counts. Message/details are sanitized (no secrets).
+
+    Alerts only write a row — they never execute a backfill, a
+    restore, or any other recovery action.
     """
-    raise NotImplementedError("raise_alert is implemented in Phase 6")
+    from asx_index.monitoring import ALERT_TYPES
+
+    if alert_type not in ALERT_TYPES:
+        raise ValueError(f"unknown alert type: {alert_type!r}")
+    if dedup_hours <= 0:
+        raise ValueError("dedup_hours must be positive")
+    checked_at = now or datetime.now(UTC)
+    dedup_key = f"{alert_type}:{entity or dataset or 'global'}"
+    severity = ALERT_TYPES[alert_type]
+    clean_message = sanitize_message(message)
+    clean_details = sanitize_message(details) if details else None
+    ensure_alerts_table(spark, ops)
+    existing = spark.sql(  # type: ignore[attr-defined]
+        f"""SELECT alert_id, first_seen_at, last_seen_at,
+                   occurrence_count
+            FROM {ops}.ops.alerts
+            WHERE dedup_key = '{dedup_key}' AND status = 'OPEN'"""
+    ).collect()
+    for row in existing:
+        last_seen = row["last_seen_at"]
+        if last_seen is not None and isinstance(last_seen, datetime):
+            last_seen_dt = last_seen
+        else:
+            last_seen_dt = None
+        if last_seen_dt is not None and (
+            checked_at - last_seen_dt
+        ) < timedelta(hours=dedup_hours):
+            alert_id = row["alert_id"]
+            spark.sql(  # type: ignore[attr-defined]
+                f"""UPDATE {ops}.ops.alerts
+                    SET occurrence_count = occurrence_count + 1,
+                        last_seen_at = TIMESTAMP
+                          '{checked_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")}',
+                        message = '{clean_message.replace("'", "''")}'
+                    WHERE alert_id = '{alert_id}'"""
+            )
+            return {
+                "alert_id": alert_id,
+                "dedup_key": dedup_key,
+                "alert_type": alert_type,
+                "severity": severity,
+                "occurrence_count": int(row["occurrence_count"]) + 1,
+                "status": "OPEN",
+                "deduplicated": True,
+            }
+    first_seen = checked_at
+    alert_id = (
+        f"alert:{dedup_key}:{first_seen.astimezone(UTC).strftime('%Y%m%dT%H%M')}"
+    )
+    row = {
+        "alert_id": alert_id,
+        "dedup_key": dedup_key,
+        "alert_type": alert_type,
+        "severity": severity,
+        "dataset": dataset,
+        "first_seen_at": first_seen,
+        "last_seen_at": first_seen,
+        "occurrence_count": 1,
+        "status": "OPEN",
+        "run_id": run_id,
+        "source_check_id": source_check_id,
+        "message": clean_message,
+        "details": clean_details,
+    }
+    write_alert(spark, ops, row)
+    return {**row, "deduplicated": False}
+
+
+def set_alert_status(
+    spark: Any, ops: str, alert_id: str, new_status: str
+) -> None:
+    """Transition one alert (OPEN -> ACKNOWLEDGED/RESOLVED).
+
+    RESOLVED is terminal for the dedup window: a later occurrence of
+    the same incident creates a new alert row. Raises ValueError on
+    an unknown alert or an illegal transition.
+    """
+    if new_status not in ("OPEN", "ACKNOWLEDGED", "RESOLVED"):
+        raise ValueError(f"unknown alert status: {new_status!r}")
+    rows = spark.sql(  # type: ignore[attr-defined]
+        f"""SELECT status FROM {ops}.ops.alerts
+            WHERE alert_id = '{alert_id}'"""
+    ).collect()
+    if not rows:
+        raise ValueError(f"unknown alert_id: {alert_id!r}")
+    old = rows[0]["status"]
+    allowed = {
+        "OPEN": {"ACKNOWLEDGED", "RESOLVED"},
+        "ACKNOWLEDGED": {"RESOLVED", "OPEN"},
+        "RESOLVED": set(),
+    }
+    if new_status not in allowed[old]:
+        raise ValueError(
+            f"illegal alert transition: {old!r} -> {new_status!r}"
+        )
+    spark.sql(  # type: ignore[attr-defined]
+        f"""UPDATE {ops}.ops.alerts SET status = '{new_status}'
+            WHERE alert_id = '{alert_id}'"""
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 Ops tables and writers (ADR-005 §6.9–6.12)
+# ---------------------------------------------------------------------------
+
+
+def ensure_alerts_table(spark: Any, catalog: str) -> None:
+    """Create ``ops.alerts`` (ADR-005 §6.12 core columns plus the
+    plan §4.5 suggested fields dataset/run_id/source_check_id/
+    message/details)."""
+    sql = spark.sql  # type: ignore[attr-defined]
+    sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.ops")
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.alerts (
+            alert_id STRING NOT NULL, dedup_key STRING NOT NULL,
+            alert_type STRING NOT NULL, severity STRING NOT NULL,
+            dataset STRING, first_seen_at TIMESTAMP NOT NULL,
+            last_seen_at TIMESTAMP NOT NULL, occurrence_count BIGINT NOT NULL,
+            status STRING NOT NULL, run_id STRING, source_check_id STRING,
+            message STRING, details STRING
+        ) USING DELTA"""
+    )
+
+
+def ensure_monitoring_tables(spark: Any, catalog: str) -> None:
+    """Create the Phase 6-owned Ops tables if they do not exist.
+
+    ``ops.freshness_results`` (§6.9), ``ops.integrity_results``
+    (§6.10), ``ops.reconciliation_results`` (§6.11) and ``ops.alerts``
+    (§6.12). The DDL follows the ADR contracts; the plan §4
+    suggested extra fields (``last_ingested_at``,
+    ``expected/observed_offsets``, ``details``, ``session_type``,
+    ``unexpected_bar_ts``, alert ``dataset/run_id/source_check_id/
+    message/details``) are added as nullable columns.
+    """
+    sql = spark.sql  # type: ignore[attr-defined]
+    sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.ops")
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.freshness_results (
+            check_id STRING NOT NULL, dataset STRING NOT NULL,
+            checked_at TIMESTAMP NOT NULL, last_event_ts TIMESTAMP,
+            last_ingested_at TIMESTAMP, lag_minutes DOUBLE,
+            sla_minutes INT NOT NULL, status STRING NOT NULL
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.integrity_results (
+            check_id STRING NOT NULL, dataset STRING NOT NULL,
+            topic STRING, partition INT, expected_offsets BIGINT,
+            observed_offsets BIGINT, missing_offsets BIGINT,
+            duplicate_business_keys BIGINT, checked_at TIMESTAMP NOT NULL,
+            status STRING NOT NULL, details STRING
+        ) USING DELTA"""
+    )
+    sql(
+        f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.reconciliation_results (
+            recon_id STRING NOT NULL, symbol STRING NOT NULL,
+            trading_date_sydney DATE NOT NULL, session_type STRING,
+            expected_count INT NOT NULL, actual_distinct_count INT NOT NULL,
+            missing_bar_ts ARRAY<TIMESTAMP> NOT NULL,
+            unexpected_bar_ts ARRAY<TIMESTAMP> NOT NULL,
+            replay_run_id STRING, checked_at TIMESTAMP NOT NULL,
+            status STRING NOT NULL
+        ) USING DELTA"""
+    )
+    ensure_alerts_table(spark, catalog)
+
+
+@with_delta_retry()
+def write_alert(spark: Any, catalog: str, row: dict[str, Any]) -> None:
+    """MERGE one alert row by alert_id (insert-only for new rows)."""
+    from asx_index.schema import ALERT_SCHEMA
+
+    df = spark.createDataFrame([row], schema=ALERT_SCHEMA)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("alert_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.alerts AS t
+            USING alert_batch AS s
+            ON t.alert_id = s.alert_id
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+@with_delta_retry()
+def write_freshness_result(spark: Any, catalog: str, row: dict[str, Any]) -> None:
+    """MERGE one freshness result by check_id (idempotent re-check)."""
+    from asx_index.schema import FRESHNESS_RESULT_SCHEMA
+
+    df = spark.createDataFrame([row], schema=FRESHNESS_RESULT_SCHEMA)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("freshness_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.freshness_results AS t
+            USING freshness_batch AS s
+            ON t.check_id = s.check_id
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+@with_delta_retry()
+def write_integrity_result(spark: Any, catalog: str, row: dict[str, Any]) -> None:
+    """MERGE one integrity result by check_id (idempotent re-check)."""
+    from asx_index.schema import INTEGRITY_RESULT_SCHEMA
+
+    df = spark.createDataFrame([row], schema=INTEGRITY_RESULT_SCHEMA)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("integrity_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.integrity_results AS t
+            USING integrity_batch AS s
+            ON t.check_id = s.check_id
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
+
+
+@with_delta_retry()
+def write_recon_result(spark: Any, catalog: str, row: dict[str, Any]) -> None:
+    """MERGE one reconciliation result by recon_id.
+
+    Each check attempt uses its own recon_id (symbol + trading date
+    + check minute), so repeated attempts are separate rows, never
+    an overwrite of the earlier attempt's outcome.
+    """
+    from asx_index.schema import RECON_RESULT_SCHEMA
+
+    df = spark.createDataFrame([row], schema=RECON_RESULT_SCHEMA)  # type: ignore[attr-defined]
+    df.createOrReplaceTempView("recon_batch")
+    spark.sql(  # type: ignore[attr-defined]
+        f"""MERGE INTO {catalog}.ops.reconciliation_results AS t
+            USING recon_batch AS s
+            ON t.recon_id = s.recon_id
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *"""
+    )
 
 
 # ---------------------------------------------------------------------------
