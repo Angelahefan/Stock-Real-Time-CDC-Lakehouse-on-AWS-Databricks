@@ -9,7 +9,11 @@ Message contract (see ``docs/plans/phase-2-ingestion.md``):
 * topic ``asx_index_5m`` (exactly one partition in the dev MVP)
 * key ``symbol|bar_ts`` with a UTC ISO-8601 bar-start timestamp
 * value JSON: ``symbol``, ``bar_ts`` (UTC ISO), ``open``/``high``/``low``/
-  ``close`` (finite numbers), ``volume`` (non-negative integer or null)
+  ``close`` (finite numbers), ``volume`` (non-negative integer or null);
+  re-published bars (``--replay``) also carry ``ingestion_mode``:
+  ``"replay"`` — a missing marker means "normal" (Phase 5, audit M3).
+  The Silver path treats a replay-mode record's new Kafka offset as
+  non-authoritative unless an approved override applies.
 
 Rules enforced here:
 
@@ -47,7 +51,6 @@ import argparse
 import json
 import math
 import os
-import random
 import sys
 import threading
 import time
@@ -63,6 +66,12 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from asx_index.config import ConfigError, load_config
+from asx_index.errors import (
+    BACKOFF_BASE_SECONDS,
+    BACKOFF_CAP_SECONDS,
+    YAHOO_MAX_ATTEMPTS,
+    retry_with_budget,
+)
 
 DEFAULT_BOOTSTRAP_SERVERS = "localhost:9092"
 
@@ -76,9 +85,7 @@ BAR_INTERVAL = timedelta(minutes=5)
 # grace window, not an extension of the trading session.
 FETCH_GRACE_AFTER_CLOSE_MINUTES = 30
 
-MAX_YAHOO_ATTEMPTS = 3
-BACKOFF_BASE_SECONDS = 2.0
-BACKOFF_CAP_SECONDS = 30.0
+MAX_YAHOO_ATTEMPTS = YAHOO_MAX_ATTEMPTS
 
 MAX_REPLAY_DAYS = 60
 DEFAULT_REPLAY_DAYS = 5
@@ -287,26 +294,31 @@ def fetch_bars(
     sleep: Callable[[float], None] = time.sleep,
     downloader: Callable[..., pd.DataFrame] | None = None,
 ) -> pd.DataFrame:
-    """Fetch source bars with bounded retry.
+    """Fetch source bars with bounded retry (shared helper, Phase 5).
 
-    Up to ``attempts`` total tries with bounded backoff plus jitter, then
-    raises :class:`IngestionError`. An empty frame is a valid result (no
-    bars published yet / holiday), not an error.
+    Up to ``attempts`` total tries with bounded exponential backoff
+    plus jitter, then raises :class:`IngestionError`. An empty frame
+    is a valid result (no bars published yet / holiday), not an error.
+    Any fetch exception is retryable within the budget — the budget
+    itself is the guard, and the final error names the attempt count.
     """
     fetch = downloader or _default_downloader
-    last_error: Exception | None = None
-    for attempt in range(1, attempts + 1):
-        try:
-            return fetch(symbol, interval, start, end, period)
-        except Exception as exc:  # noqa: BLE001 - retry any fetch failure
-            last_error = exc
-            if attempt == attempts:
-                break
-            delay = min(BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)), BACKOFF_CAP_SECONDS)
-            sleep(delay + random.uniform(0, 1))
-    raise IngestionError(
-        f"Yahoo fetch failed after {attempts} attempts: {last_error}"
-    ) from last_error
+
+    def _once() -> pd.DataFrame:
+        return fetch(symbol, interval, start, end, period)
+
+    try:
+        return retry_with_budget(
+            _once,
+            max_attempts=attempts,
+            base_delay=BACKOFF_BASE_SECONDS,
+            cap_delay=BACKOFF_CAP_SECONDS,
+            sleep=sleep,
+        )
+    except Exception as exc:
+        raise IngestionError(
+            f"Yahoo fetch failed after {attempts} attempts: {exc}"
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -489,9 +501,24 @@ def bar_to_key(bar: Bar) -> str:
     return f"{bar.symbol}|{bar_timestamp_iso(bar.bar_ts)}"
 
 
-def serialize_bar(bar: Bar) -> tuple[str, bytes]:
-    """Return ``(key, deterministic JSON bytes)`` for one bar."""
-    payload = {
+def serialize_bar(
+    bar: Bar, *, ingestion_mode: str = "normal"
+) -> tuple[str, bytes]:
+    """Return ``(key, deterministic JSON bytes)`` for one bar.
+
+    ``ingestion_mode`` is the Phase 5 replay marker (audit M3):
+    ``"replay"`` is included in the payload only for re-published
+    bars; normal bars carry no marker (a missing marker means
+    "normal", so the pre-marker wire format is unchanged). The Silver
+    path treats a replay-mode record's new Kafka offset as
+    non-authoritative unless an approved override applies.
+    """
+    if ingestion_mode not in ("normal", "replay"):
+        raise ValueError(
+            f"ingestion_mode must be 'normal' or 'replay', "
+            f"got {ingestion_mode!r}"
+        )
+    payload: dict[str, Any] = {
         "symbol": bar.symbol,
         "bar_ts": bar_timestamp_iso(bar.bar_ts),
         "open": bar.open,
@@ -500,6 +527,8 @@ def serialize_bar(bar: Bar) -> tuple[str, bytes]:
         "close": bar.close,
         "volume": bar.volume,
     }
+    if ingestion_mode == "replay":
+        payload["ingestion_mode"] = "replay"
     value = json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
     ).encode("utf-8")
@@ -602,18 +631,20 @@ def publish_bars(
     max_attempts: int = PRODUCE_MAX_ATTEMPTS,
     flush_timeout: float = KAFKA_FLUSH_TIMEOUT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    ingestion_mode: str = "normal",
 ) -> PublishResult:
     """Publish bars with ack callbacks and bounded retry.
 
     Only acknowledged sends count as successful. A full local queue
     (``BufferError``) is retried after polling, up to ``max_attempts`` per
     message. ``flush`` is always called before returning.
+    ``ingestion_mode`` marks re-published bars (Phase 5, audit M3).
     """
     tracker = _DeliveryTracker()
     result = PublishResult(attempted=len(bars))
 
     for bar in bars:
-        key, value = serialize_bar(bar)
+        key, value = serialize_bar(bar, ingestion_mode=ingestion_mode)
         sent = False
         for _ in range(max_attempts):
             try:
@@ -716,11 +747,21 @@ def run_once(
 
     if replay is not None:
         frame = fetch_bars(
-            symbol, interval, start=replay[0], end=replay[1], period=None,
+            symbol,
+            interval,
+            start=replay[0],
+            end=replay[1],
+            period=None,
+            attempts=config.get("yahoo_max_attempts", MAX_YAHOO_ATTEMPTS),
             downloader=source,
         )
     else:
-        frame = fetch_bars(symbol, interval, downloader=source)
+        frame = fetch_bars(
+            symbol,
+            interval,
+            attempts=config.get("yahoo_max_attempts", MAX_YAHOO_ATTEMPTS),
+            downloader=source,
+        )
 
     normalized = normalize_bars(frame, symbol, now_utc)
     result = RunResult(
@@ -771,7 +812,16 @@ def run_once(
     producer = (
         producer_factory() if producer_factory else _make_producer(bootstrap)
     )
-    published = publish_bars(producer, topic, normalized.bars)
+    # Audit M3: a replay cycle re-publishes old bars with new Kafka
+    # offsets. The "replay" marker tells the Silver path those offsets
+    # are not authoritative; only an approved backfill override may
+    # let a replay supersede a newer accepted row.
+    published = publish_bars(
+        producer,
+        topic,
+        normalized.bars,
+        ingestion_mode="replay" if replay is not None else "normal",
+    )
     result.published = published.attempted
     result.acked = published.acked
     result.failed = published.failed
