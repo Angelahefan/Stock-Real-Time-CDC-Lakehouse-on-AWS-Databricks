@@ -36,6 +36,7 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 - [x] Silver `foreachBatch` MERGE, Gold fact/daily/MA5/MA20 via CDF cursors
 - [x] Local tests green: 124 passed, 2 skipped; ruff clean (latest run 2026-12-09)
 - [x] Bronze Databricks fixes pushed 2026-12-09: repo-root import for Git-folder runs, available_now default (jobs pin continuous), shaded JAAS login module, Aiven CA PEM truststore (commits `1622e4e`–`9d08309`)
+- [x] Audit fixes 2026-12-09 (H2, H3): Gold fact CDF changes deduped by (symbol, bar_ts) keeping the latest postimage by _commit_version (a double correction in one window no longer stalls the fact consumer); silver_events passes batch_id to merge_silver so per-batch dq_results history is kept, and the merge_silver docstring's non-existent offset-range fallback is corrected
 - [ ] Run Bronze → Silver → Gold on Databricks (Bronze verified 2026-12-09: Run All succeeded, `SELECT COUNT(*)` = 0 as expected after close; Silver/Gold runs pending)
 - [ ] Confirm the 30-minute source-lag allowance with Angela (post-close grace 30 min is approved; source-lag allowance is separate)
 
@@ -48,6 +49,7 @@ Catalog: `asx_dev` (schemas bronze/silver/gold/ops), S3 `s3://databricks-stock-s
 - [x] Version-bound Gold publication gate (DQ6): `ops/dq_gate.py` entrypoint, `ops.dq_gate_results` bound to exact Silver CDF version ranges; prepare → gate → publish; FAIL/ERROR blocks the target write, the `published_at` mark and the cursor advance; an old PASS cannot authorize a new candidate (fingerprint re-checked at publish)
 - [x] Quarantine review (DQ7): `ops/quarantine_review.py` revalidates through the shared parse/DQ/Silver path with audited status transitions; approved Historical Backfill reuses the same rules without age-only rejection
 - [x] Tests (DQ8): 173 unit tests passed, 1 skipped (was 124 passed, 2 skipped); ruff clean; opt-in Databricks integration test `tests/integration/test_data_quality_on_databricks.py` (skipped here, runs on Databricks with `ASX_DATABRICKS_DQ_INTEGRATION=1`)
+- [x] Audit fix 2026-12-09 (H1): quarantine_review now passes `approved_override=` (was the non-existent `reprocess_approved=` kwarg, which crashed the review tool with TypeError on any valid row); covered by `tests/unit/test_quarantine_review.py` (178 unit tests passed after the three audit fixes)
 - [ ] Run Silver → Gold with DQ on Databricks (gate rows, quarantine and `dq_results` writes still unverified on real Delta; Spark writers are written but unexecuted there)
 
 ## Phase 5 — Error handling (not started)
