@@ -44,6 +44,49 @@ python src/ingestion/intraday_index_ingest.py --dry-run `
 Kafka bootstrap comes from `KAFKA_BOOTSTRAP_SERVERS` (local-dev default
 `localhost:9092`). No credentials are stored in this repository.
 
+## Kafka on Aiven (cloud broker for Databricks)
+
+The Databricks workspace cannot reach a broker on a laptop, so the dev
+cloud broker is **Aiven for Apache Kafka (free tier)**: create the
+service in the [Aiven console](https://console.aiven.io/) (Apache Kafka,
+Free plan; take the region Aiven assigns — free-tier regions are
+limited), then create topic `asx_index_5m` with **exactly 1 partition**
+(the free tier allows 1 or 2 per topic; ADR-001 requires 1).
+
+The producer reads everything from the environment — never from a file:
+
+| Variable | Where it comes from in the Aiven console |
+|---|---|
+| `KAFKA_BOOTSTRAP_SERVERS` | Service overview → **Service URI** (`host:port`) |
+| `KAFKA_SASL_USERNAME` | Service overview → service user (e.g. `avnadmin`) |
+| `KAFKA_SASL_PASSWORD` | Service user password (shown once at creation / reset in console) |
+| `KAFKA_SSL_CA_LOCATION` | Download the service CA certificate, save its path here |
+
+With no `KAFKA_SASL_USERNAME` set, the producer stays plaintext
+(local `localhost:9092`). With it set, the client switches to
+SASL_SSL/PLAIN automatically (`src/ingestion/intraday_index_ingest.py`,
+`get_kafka_client_config`). The password is never logged or committed.
+
+```powershell
+# Dry-run only (no Kafka writes; still needs no broker)
+python src/ingestion/intraday_index_ingest.py --dry-run --once
+
+# One live cycle against Aiven (Windows PowerShell; set the vars first)
+$env:KAFKA_BOOTSTRAP_SERVERS = "<Service URI>"
+$env:KAFKA_SASL_USERNAME = "<service user>"
+$env:KAFKA_SASL_PASSWORD = "<service password>"
+$env:KAFKA_SSL_CA_LOCATION = "<path to ca.pem>"
+python src/ingestion/intraday_index_ingest.py --once
+```
+
+The same round-trip test works against Aiven when the variables above
+are set: `$env:ASX_KAFKA_INTEGRATION=1; python -m pytest
+tests/integration/test_ingestion_kafka.py -q`. On Databricks, the
+Bronze notebook (`notebooks/bronze_kafka_stream.py`) takes the bootstrap
+address from the `kafka_bootstrap_servers` widget and the SASL password
+from the Databricks secret scope `asx-kafka`, key `sasl-password` — see
+the notebook header comment.
+
 ## Quickstart (Windows PowerShell)
 
 ```powershell
