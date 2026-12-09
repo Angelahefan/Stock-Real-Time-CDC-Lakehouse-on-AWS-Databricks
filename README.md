@@ -56,10 +56,16 @@ Bronze / Silver / Gold). Development environment only — no production target.
   integrity and reconciliation (session-aware freshness checks,
   Kafka/Silver/CDF integrity checks, EOD reconciliation with
   controlled replay, lateness/backlog metrics, deduped alert catalog)
-  is implemented locally. Local checks pass: `pytest` 332 passed /
+  is implemented locally. Local checks pass: `pytest` 348 passed /
   1 skipped, `ruff` clean. The opt-in integration test is
   `tests/integration/test_monitoring_on_databricks.py`; see the
   [operator monitoring runbook](#operator-monitoring-runbook-phase-6).
+  Phase 6 audit fixes (2026-12-09, local only): naive-vs-aware
+  datetime normalisation at the Spark-read boundary, the monitoring
+  aggregation step wiring lateness/backlog metrics and all 13 alert
+  types to the entrypoints, the corrected 2027 ASX calendar, the
+  hourly-MA grace for correction checks, the gold_ma job, and
+  `spark_python_task` for the monitoring CLIs.
 
 ## Ingestion (Phase 2)
 
@@ -241,18 +247,21 @@ The rollback-of-rollback is restoring to the pre-restore version
 
 Monitoring reads the canonical Phase 3 classification and Phase 5
 work-item states; it never implements a second transformation path
-and never executes a backfill on its own. All four Phase 6 tables
+and never executes a backfill on its own. The Phase 6 tables
 live in `asx_dev.ops` (`freshness_results`, `integrity_results`,
-`reconciliation_results`, `alerts`); read-only queries are in
+`reconciliation_results`, `alerts`, plus `monitoring_metrics` for
+the persisted lateness/backlog aggregation); read-only queries are in
 `sql/monitoring.sql`. The ASX calendar in `src/asx_index/monitoring.py`
 covers 2026–2027 only and needs verification before relying on it
 for a new year.
 
 ### Schedules (dev only)
 
-- `asx_monitoring`: every 5 minutes, 10:00–16:00 Mon–Fri,
-  Australia/Sydney. Runs `ops/freshness_checks.py` and
-  `ops/pipeline_integrity_checks.py`. `max_concurrent_runs: 1`.
+- `asx_monitoring`: every 5 minutes, 10:00–15:55 Mon–Fri,
+  Australia/Sydney (hours 10-15; the 16:00 run onwards would only
+  record NOT_APPLICABLE after the 16:00 close). Runs
+  `ops/freshness_checks.py` and `ops/pipeline_integrity_checks.py`
+  as `spark_python_task`s. `max_concurrent_runs: 1`.
 - `asx_eod_reconciliation`: 17:00 Mon–Fri, Australia/Sydney (after
   the 16:00 close and the 30-minute post-close grace). Runs
   `ops/recon_eod.py`. `max_concurrent_runs: 1`; it never overlaps the
@@ -291,7 +300,11 @@ business-key uniqueness; per-consumer CDF stall (a caught-up cursor
 is PASS even with no new input — no false alarm; a cursor ahead of
 the Silver version is ERROR); Gold correction completeness for the
 5 most recent COMPLETED work items (fact, affected Sydney-day
-aggregate, corrected bar plus up to 19 following MA20 rows).
+aggregate, corrected bar plus up to 19 following MA20 rows). The MA
+leg is judged only for corrections completed at least one hourly MA
+publication window (60 minutes) ago — a fresher correction skips
+the MA leg until the next hourly MA run, so a legitimate backfill
+never raises a false GOLD_CORRECTION_INCOMPLETE.
 `fully_published_version` is the minimum committed CDF version only
 when all three consumers are initialized and gated, otherwise
 NOT_READY — check it in SQL, not by reading one consumer's cursor.
