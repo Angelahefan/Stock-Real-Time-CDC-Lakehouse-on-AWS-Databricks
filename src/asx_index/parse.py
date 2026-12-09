@@ -45,6 +45,16 @@ RULE_HIGH_LOW_ORDER = "E_HIGH_LOW_ORDER"
 RULE_OPEN_CLOSE_RANGE = "E_OPEN_CLOSE_RANGE"
 RULE_BAR_ALIGNMENT = "E_BAR_ALIGNMENT"
 RULE_INVALID_VOLUME = "E_INVALID_VOLUME"
+RULE_INVALID_INGESTION_MODE = "E_INVALID_INGESTION_MODE"
+
+#: Ingestion-mode marker values (Phase 5, audit M3). A replay-mode
+#: record was re-published by the producer's ``--replay``; its new
+#: Kafka offset is NOT authoritative — only an approved override may
+#: let it supersede a newer accepted row. A missing marker means
+#: "normal" (backward compatibility with pre-marker messages).
+INGESTION_MODE_NORMAL = "normal"
+INGESTION_MODE_REPLAY = "replay"
+INGESTION_MODES = frozenset({INGESTION_MODE_NORMAL, INGESTION_MODE_REPLAY})
 
 _REQUIRED_FIELDS = ("symbol", "bar_ts", "open", "high", "low", "close")
 
@@ -61,6 +71,10 @@ class BarRecord:
     close: float
     volume: int | None
     trading_date: date  # Sydney date derived from bar_ts, Australia/Sydney
+    # Ingestion-mode marker (Phase 5, audit M3): "normal" or "replay".
+    # Missing in the payload means "normal". It is provenance, not
+    # market data, so it is excluded from the payload fingerprint.
+    ingestion_mode: str = INGESTION_MODE_NORMAL
 
     @property
     def key(self) -> tuple[str, datetime]:
@@ -220,6 +234,12 @@ def parse_bar(
             RULE_INVALID_SYMBOL,
             f"symbol {symbol!r} does not match expected {expected_symbol!r}",
         )
+    ingestion_mode = obj.get("ingestion_mode", INGESTION_MODE_NORMAL)
+    if not isinstance(ingestion_mode, str) or ingestion_mode not in INGESTION_MODES:
+        raise BarParseError(
+            RULE_INVALID_INGESTION_MODE,
+            f"ingestion_mode must be 'normal' or 'replay', got {ingestion_mode!r}",
+        )
     bar_ts = _parse_timestamp(obj["bar_ts"])
     open_v = _parse_number(obj["open"], "open")
     high_v = _parse_number(obj["high"], "high")
@@ -255,6 +275,7 @@ def parse_bar(
         close=close_v,
         volume=volume,
         trading_date=bar_ts.astimezone(SYDNEY_TZ).date(),
+        ingestion_mode=ingestion_mode,
     )
 
 
