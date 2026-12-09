@@ -565,8 +565,13 @@ def merge_silver(
     :class:`asx_index.dq.DataQualityError` is raised (never swallowed).
 
     ``batch_id`` (the foreachBatch id) and ``run_id`` make the DQ
-    evaluation ids deterministic; when omitted they fall back to the
-    batch's offset range. ``approved_override`` is the Phase 5
+    evaluation ids deterministic. When omitted, ``batch_id`` defaults
+    to ``"unknown"`` and ``run_id`` to ``None`` — there is no fallback
+    to the batch's offset range, so every batch without them hashes
+    to the same evaluation ids and each batch's ``dq_results`` MERGE
+    overwrites the previous batch's rows. Callers must pass
+    ``batch_id`` (and a ``run_id`` when one exists) to keep per-batch
+    DQ history. ``approved_override`` is the Phase 5
     Historical Backfill approval flag, wired here so the Phase 4
     quarantine-review tool can reprocess an approved record: a valid
     >24h bar is then inserted into Silver (with the offset guard
@@ -946,6 +951,30 @@ def _silver_current_version(spark: object, catalog: str) -> int:
     return max(int(r["version"]) for r in rows)
 
 
+def _dedupe_cdf_fact_rows(rows: list[dict]) -> list[dict]:
+    """Keep the latest postimage per (symbol, bar_ts) by _commit_version.
+
+    One bar corrected twice inside a single Gold window yields two
+    postimages for the same business key in one CDF range; feeding
+    both to the gate fails ``gold_fact_unique_key`` and the fact
+    consumer stalls — the cursor never advances past the range.
+    Rows without ``_commit_version`` (e.g. bootstrap SELECTs) keep
+    their first occurrence. Input order is otherwise preserved.
+    """
+    latest: dict[tuple, dict] = {}
+    order: list[tuple] = []
+    for row in rows:
+        key = (row["symbol"], row["bar_ts"])
+        version = row.get("_commit_version") or 0
+        prev = latest.get(key)
+        if prev is None:
+            latest[key] = row
+            order.append(key)
+        elif version > (prev.get("_commit_version") or 0):
+            latest[key] = row
+    return [latest[k] for k in order]
+
+
 def _read_cdf_range(
     spark: object, catalog: str, start_version: int, end_version: int
 ) -> object:
@@ -1104,7 +1133,10 @@ def gold_candidate_rows(
         changes = cdf.filter(
             "_change_type IN ('insert', 'update_postimage')"
         ).collect()
-        return [dict(r.asDict()) for r in changes], None
+        return (
+            _dedupe_cdf_fact_rows([dict(r.asDict()) for r in changes]),
+            None,
+        )
     if consumer == "gold_daily":
         if version_start == 0:
             dates = spark.sql(  # type: ignore[attr-defined]
@@ -1188,13 +1220,14 @@ def apply_gold_fact(
         return {"consumer": "gold_fact", "mode": "up_to_date", "version": current}
     cdf = _read_cdf_range(spark, catalog, cursor + 1, current)
     changes = cdf.filter("_change_type IN ('insert', 'update_postimage')").collect()
+    rows = _dedupe_cdf_fact_rows([dict(r.asDict()) for r in changes])
     candidate = prepare_gold_candidate(
         spark,
         catalog,
         "gold_fact",
         cursor + 1,
         current,
-        [dict(r.asDict()) for r in changes],
+        rows,
     )
     publish_gold_candidate(
         spark,
@@ -1208,7 +1241,7 @@ def apply_gold_fact(
         "mode": "incremental",
         "from_version": cursor + 1,
         "to_version": current,
-        "rows": len(changes),
+        "rows": len(rows),
         "gate_id": candidate.gate_id,
         "gate_status": candidate.gate_status,
     }
