@@ -32,7 +32,10 @@ sys.path.insert(0, str(_repo_root() / "src"))
 
 # Widgets: env (dev), mode (continuous / available_now), catalog.
 dbutils.widgets.text("env", "dev")
-dbutils.widgets.text("mode", "continuous")
+# Default available_now: ad-hoc runs on Serverless cannot use a
+# ProcessingTime trigger; the DAB jobs pin mode=continuous via
+# base_parameters in resources/asx_index.jobs.yml.
+dbutils.widgets.text("mode", "available_now")
 dbutils.widgets.text("catalog", "asx_dev")
 
 # COMMAND ----------
