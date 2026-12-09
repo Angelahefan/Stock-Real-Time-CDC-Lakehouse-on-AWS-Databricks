@@ -10,6 +10,10 @@
 # laptop is not reachable from the workspace without network exposure.
 # Never hardcode a credential here: the SASL password comes only from
 # the secret scope.
+# Aiven's broker certificate is signed by the Aiven project CA, which the
+# JVM does not trust by default. Upload ca.pem to the path in the
+# kafka_ssl_ca_location widget (default /Volumes/asx_dev/ops/schemas/ca.pem)
+# and the Kafka client uses it as a PEM truststore (Kafka 3.0+, KIP-651).
 #
 # SASL (Aiven): set the kafka_sasl_username widget to the Aiven service
 # user (e.g. avnadmin). The password is NEVER a widget value: it is read
@@ -48,7 +52,8 @@ sys.path.insert(0, str(_repo_root() / "src"))
 # kafka_bootstrap_servers (required on Databricks — see header note),
 # kafka_sasl_username ("" = plaintext; Aiven service user otherwise),
 # kafka_secret_scope / kafka_secret_password_key (Databricks secret scope
-# holding the SASL password; only read when a username is set).
+# holding the SASL password; only read when a username is set),
+# kafka_ssl_ca_location (Aiven CA cert; "" = JVM default truststore).
 dbutils.widgets.text("env", "dev")
 # Default available_now: ad-hoc runs on Serverless cannot use a
 # ProcessingTime trigger; the DAB jobs pin mode=continuous via
@@ -60,6 +65,7 @@ dbutils.widgets.text("kafka_bootstrap_servers", "kafka-stock-toangelamail-2b09.g
 dbutils.widgets.text("kafka_sasl_username", "avnadmin")
 dbutils.widgets.text("kafka_secret_scope", "asx-kafka")
 dbutils.widgets.text("kafka_secret_password_key", "sasl-password")
+dbutils.widgets.text("kafka_ssl_ca_location", "/Volumes/asx_dev/ops/schemas/ca.pem")
 
 # COMMAND ----------
 
@@ -97,10 +103,28 @@ if SASL_USERNAME:
     )
     KAFKA_OPTIONS["kafka.security.protocol"] = "SASL_SSL"
     KAFKA_OPTIONS["kafka.sasl.mechanism"] = "PLAIN"
+    # Databricks shades the Kafka client under the kafkashaded package, so
+    # the JAAS login module must use the shaded class name — the unshaded
+    # org.apache.kafka... class fails with "No LoginModule found".
     KAFKA_OPTIONS["kafka.sasl.jaas.config"] = (
-        "org.apache.kafka.common.security.plain.PlainLoginModule required "
+        "kafkashaded.org.apache.kafka.common.security.plain.PlainLoginModule required "
         f'username="{SASL_USERNAME}" password="{SASL_PASSWORD}";'
     )
+    # Aiven's broker certificate chains to the Aiven project CA, which is
+    # not in the JVM default truststore. Use the uploaded ca.pem as a PEM
+    # truststore (Kafka 3.0+, KIP-651; no password needed for PEM).
+    CA_LOCATION = dbutils.widgets.get("kafka_ssl_ca_location")
+    if CA_LOCATION:
+        try:
+            dbutils.fs.ls(CA_LOCATION)
+        except Exception as exc:
+            raise ValueError(
+                "kafka_ssl_ca_location file not found: "
+                f"{CA_LOCATION}. Upload ca.pem to that path first "
+                "(Catalog Explorer > asx_dev > ops > schemas volume > Upload)."
+            ) from exc
+        KAFKA_OPTIONS["kafka.ssl.truststore.type"] = "PEM"
+        KAFKA_OPTIONS["kafka.ssl.truststore.location"] = CA_LOCATION
 
 stream = spark.readStream.format("kafka").options(**KAFKA_OPTIONS).load()
 bronze = stream.selectExpr(
