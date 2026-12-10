@@ -25,14 +25,14 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: ruff check src tests notebooks ops
       - run: python -m pytest tests/unit -q
-      # Safe bundle validation: only runs when the repo secrets exist
-      # (trusted branches). Fork PRs have no secrets, so the step is
-      # skipped there instead of failing — PRs still get lint + tests.
+      # Bundle validation runs on every check: GitHub does not allow
+      # the `secrets` context in a step `if` condition, so the
+      # secrets-presence guard was removed (2026-12-10). A fork PR
+      # without secrets would fail here instead of skipping — not a
+      # concern for this repo.
       - name: Set up Databricks CLI
-        if: ${{ secrets.DATABRICKS_HOST != '' }}
         uses: databricks/setup-cli@v0
       - name: Validate bundle (dev)
-        if: ${{ secrets.DATABRICKS_HOST != '' }}
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
