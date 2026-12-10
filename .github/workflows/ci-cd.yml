@@ -1,6 +1,6 @@
-# Phase 1 stub — CI/CD wiring is Phase 7 (Deployment).
-# Minimal PR workflow (lint + unit tests + bundle validate). Do not add
-# deployment secrets to untrusted PRs; deploy steps belong to Phase 7.
+# Phase 7 (DEP5/DEP6): PR checks + trusted main dev deploy + isolated
+# integration tests. Dev only — no prod target exists in the bundle.
+# Tags never trigger this workflow (pushes to main only).
 name: ci-cd
 
 on:
@@ -8,6 +8,11 @@ on:
     branches: [main]
   push:
     branches: [main]
+
+# Serialize dev deployments: two pushes must not deploy concurrently.
+concurrency:
+  group: asx-dev-deploy
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -18,7 +23,46 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: ruff check src tests/unit
+      - run: ruff check src tests notebooks ops
       - run: python -m pytest tests/unit -q
-      # Bundle validation runs in Phase 7 once Databricks credentials are wired up.
-      # - run: databricks bundle validate -t dev
+      # Safe bundle validation: only runs when the repo secrets exist
+      # (trusted branches). Fork PRs have no secrets, so the step is
+      # skipped there instead of failing — PRs still get lint + tests.
+      - name: Set up Databricks CLI
+        if: ${{ secrets.DATABRICKS_HOST != '' }}
+        uses: databricks/setup-cli@v0
+      - name: Validate bundle (dev)
+        if: ${{ secrets.DATABRICKS_HOST != '' }}
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: databricks bundle validate -t dev
+
+  deploy:
+    needs: check
+    # Trusted main-branch pushes only. PRs never reach this job.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - uses: databricks/setup-cli@v0
+      - name: Deploy dev bundle
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          databricks bundle validate -t dev
+          databricks bundle deploy -t dev
+          echo "deployed commit ${{ github.sha }} to dev"
+      # `bundle run` waits for the job to reach a terminal state;
+      # CI fails if the integration job fails or times out.
+      - name: Run isolated integration test job
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: databricks bundle run -t dev asx_integration_test
