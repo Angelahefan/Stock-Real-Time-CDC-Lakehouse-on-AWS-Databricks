@@ -37,6 +37,7 @@ def _repo_root() -> Path:
 sys.path.insert(0, str(_repo_root() / "src"))
 
 from asx_index.dq import GATE_PASS
+from asx_index.ops import exit_with_code
 from asx_index.tables import gold_candidate_rows, prepare_gold_candidate
 
 
@@ -109,4 +110,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_with_code(main(), is_script="__file__" in globals())
