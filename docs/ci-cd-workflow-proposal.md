@@ -25,7 +25,11 @@ changing the existing checks:
    without secrets would fail at validation instead of skipping;
    not a concern for this repo. Run #147 the same evening also
    showed `databricks/setup-cli@v0` does not resolve — the action
-   is at v1 now, so both references use `@v1`.)
+   is at v1 now, so both references use `@v1`. That also failed
+   (run #149): `git ls-remote` on 2026-12-10 shows the repo has
+   no floating `v0`/`v1` tags at all, only full versions
+   (v1.14.0–v1.30.0), so both references are pinned to `@v1.24.0`,
+   the version the official Databricks docs use.)
 3. **Trusted `main` deploy job** — runs only on pushes to `main`
    (never on PRs), in the protected GitHub environment `dev`, and
    deploys **dev only** (`databricks bundle deploy -t dev`).
@@ -113,7 +117,7 @@ jobs:
       # without secrets would fail here instead of skipping — not a
       # concern for this repo.
       - name: Set up Databricks CLI
-        uses: databricks/setup-cli@v1
+        uses: databricks/setup-cli@v1.24.0
       - name: Validate bundle (dev)
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -132,7 +136,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - uses: databricks/setup-cli@v1
+      - uses: databricks/setup-cli@v1.24.0
       - name: Deploy dev bundle
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
