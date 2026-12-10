@@ -48,6 +48,7 @@ __all__ = [
     "HistoricalWorkItem",
     "PipelineError",
     "classify_exception",
+    "exit_with_code",
     "is_transient_delta_error",
     "raise_alert",
     "sanitize_message",
@@ -56,6 +57,27 @@ __all__ = [
     "validate_work_item_transition",
     "with_delta_retry",
 ]
+
+
+def exit_with_code(code: int, is_script: bool) -> None:
+    """End a CLI entrypoint with an exit code, safely on both runtimes.
+
+    A plain ``python ops/foo.py`` run needs ``SystemExit`` so the shell
+    sees the exit code. Databricks serverless ``spark_python_task``
+    runs the file via ``exec()``, where a raised ``SystemExit`` — even
+    code 0 — fails the task (observed 2026-12-10: the integration-test
+    job failed with ``SystemExit: 0`` although all 8 checks had
+    passed and ``main()`` had returned 0). Under ``exec()`` there is
+    no ``__file__``, so callers pass
+    ``is_script="__file__" in globals()`` from their own ``__main__``
+    block. Under ``exec()`` a non-zero code raises ``RuntimeError``
+    instead, so the task still fails visibly.
+    """
+    if is_script:
+        raise SystemExit(code)
+    if code != 0:
+        raise RuntimeError(f"exited with code {code}")
+
 
 # Work-item statuses (ADR-005 §6.4). COMPLETED requires verified
 # downstream Silver/Gold and cursor outcomes — set only by Phase 5.
