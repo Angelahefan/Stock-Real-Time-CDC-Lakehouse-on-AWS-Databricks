@@ -21,6 +21,7 @@ If an older architecture/phase plan still describes a conflicting behavior (nota
 | ADR-003 | **Manual, approval-controlled Historical Backfill**, with affected writers paused | Phase 5 / Phase 7 | Backfill rerun is idempotent; checkpoint resumes correctly |
 | ADR-004 | **One shared incremental recomputation function** for MA5/MA20, used by normal and backfill paths | Phase 3 | Late correction updates all affected MA outputs |
 | ADR-005 | **Ten logical Ops tables** with stable keys, types, states, creation owners and idempotent writes | Phases 3–6 | Table-contract and replay tests pass |
+| DEP-001 | **Serverless-only deployment** (2026-12-10): no job clusters; deployed streams are scheduled `available_now` micro-batches, not continuous | Phase 7 | `bundle deploy` succeeds; streams advance checkpoints on schedule |
 
 ## 2. ADR-001: Silver Last Arrival Wins
 
@@ -354,3 +355,32 @@ Before starting a phase, confirm:
 **Backfill authority:** A new Kafka offset on an old Yahoo re-publish is not automatically authoritative. Use trusted ingestion-mode metadata to distinguish normal ingestion from source re-publish. Yahoo approved override is bounded, operator-authorized, auditable, and idempotent; it does not bypass DQ.
 
 **Job mapping:** Seven planned distinct Databricks Job resource keys in `resources/asx_index.jobs.yml`: `asx_bronze_stream`, `asx_silver_stream`, `asx_gold_batch`, `asx_monitoring`, `asx_eod_reconciliation`, `asx_historical_backfill`, `asx_integration_test`. Gold batch contains three independently cursor-managed consumers; historical backfill has no schedule. These are planned keys, not claims of deployed resources.
+
+## 11. Deployment amendment (2026-12-10): serverless-only workspace
+
+Found by `databricks bundle deploy -t dev`, not by design review: the
+workspace rejects any job cluster with "Only serverless compute is
+supported in the workspace". The earlier classic-cluster design
+(Spark 16.4.x-scala2.12, i3.xlarge, autoscale 1–2, Photon, cluster
+policy) cannot deploy here. The deployment model is therefore:
+
+- **No job clusters, no cluster policy.** `resources/asx_index.jobs.yml`
+  defines no `job_clusters`; `resources/cluster_policy.json` is an
+  unused artifact. Notebook tasks run on serverless by omitting
+  cluster config; `spark_python_task` tasks need `environment_key`
+  plus a job-level `environments` entry (`environment_version: "2"`).
+- **Deployed streams are scheduled `available_now` micro-batches,
+  not continuous.** Serverless does not support continuous triggers
+  (observed 2026-12-09, `[INFINITE_STREAMING_TRIGGER_NOT_SUPPORTED]`),
+  so `asx_bronze_stream` and `asx_silver_stream` run every 5 minutes
+  during the Sydney session (`0 0/5 10-16 ? * MON-FRI`,
+  Australia/Sydney) with `mode: available_now`. Checkpoints persist
+  across runs, so each run picks up where the last left off — the
+  same behaviour as the manual notebook runs that verified the
+  pipeline live on 2026-12-10. This changes the DEPLOYED trigger
+  only; the medallion data flow (Kafka → Bronze → Silver → Gold),
+  the business keys, the DQ gates and the CDF cursors are unchanged.
+- **Quartz cron:** Databricks uses 6-field Quartz syntax, and one of
+  day-of-month / day-of-week must be `?`. Hourly is `0 0 * ? * *`,
+  weekday schedules use `? * MON-FRI` — a `*` in day-of-month plus
+  a day-of-week value is rejected at deploy.
