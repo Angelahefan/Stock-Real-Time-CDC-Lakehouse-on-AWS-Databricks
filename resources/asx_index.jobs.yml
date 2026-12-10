@@ -4,24 +4,40 @@
 #   asx_bronze_stream, asx_silver_stream, asx_gold_batch, asx_monitoring,
 #   asx_eod_reconciliation, asx_historical_backfill, asx_integration_test
 #
-# Compute (closes Phase 1-4 audit M2 and Phase 6 audit M4 remainder):
-# every task runs on an explicit job cluster (job_cluster_key). The
-# two cluster definitions below mirror resources/cluster_policy.json
-# (Spark 16.4.x-scala2.12, i3.xlarge, autoscale 1-2, Photon parquet
-# writer). That JSON file is an artifact only — it does NOT create a
-# workspace policy; the policy must be created/applied separately and
-# its policy_id added to the clusters before first deploy (see the
-# README deployment runbook). Serverless cannot run the deployed
-# streams: continuous triggers are not supported there (observed
-# 2026-12-09, [INFINITE_STREAMING_TRIGGER_NOT_SUPPORTED]), so the
-# streaming jobs need classic job clusters.
+# Compute (2026-12-10, found by `databricks bundle deploy`): the
+# workspace is SERVERLESS-ONLY — any job cluster is rejected with
+# "Only serverless compute is supported in the workspace". So this
+# bundle defines NO job clusters and NO cluster policy
+# (resources/cluster_policy.json is an unused artifact from the
+# earlier classic-cluster design). Notebook tasks run on serverless
+# by omitting cluster config; spark_python_task tasks need
+# environment_key plus a job-level environments entry
+# (environment_version 2).
 #
-# Paths (closes Phase 1-4 audit M2): notebook_path / python_file are
-# bundle-relative; DAB resolves them against the bundle root at
-# deploy time. Absolute workspace paths (/notebooks/..., /ops/...)
-# were wrong and are gone. `databricks bundle validate -t dev` must
-# confirm the resolution — it is blocked here (no CLI/workspace
-# access), so this is a manual step in the runbook, not a claim.
+# Streams on serverless: continuous triggers are NOT supported on
+# Serverless (observed 2026-12-09,
+# [INFINITE_STREAMING_TRIGGER_NOT_SUPPORTED]), so the deployed
+# Bronze/Silver jobs run as SCHEDULED available_now micro-batches
+# every 5 minutes during the Sydney session (10:00-16:55 Mon-Fri;
+# runs after 16:30 find no new bars and no-op). Checkpoints persist
+# across runs, so each run picks up where the last left off — the
+# same behaviour as the manual notebook runs that verified the
+# pipeline live on 2026-12-10. base_parameters pin
+# mode: available_now. The notebooks' own widget default is also
+# available_now; continuous lives nowhere in the deployed bundle.
+#
+# Quartz (verified against Databricks docs 2026-12-10): 6 fields
+# (second minute hour day-of-month month day-of-week), and one of
+# day-of-month / day-of-week MUST be "?". A "*" in day-of-month
+# plus a day-of-week value is rejected, so hourly is
+# "0 0 * ? * *" (not "0 0 * * * *") and weekday schedules use
+# "? * MON-FRI" (not "* * MON-FRI").
+#
+# Paths: notebook_path / python_file are relative to THIS file's
+# folder (resources/), so they start with "../" — a plain
+# "notebooks/..." resolves to resources/notebooks/... and fails
+# bundle validate (2026-12-10). Absolute workspace paths
+# (/notebooks/..., /ops/...) were wrong and are gone.
 #
 # Streaming jobs start independently; never chain endless streams
 # behind each other's completion. Gold consumers run hourly as a
@@ -34,45 +50,31 @@ resources:
     asx_bronze_stream:
       name: "[dev] asx_bronze_stream"
       max_concurrent_runs: 1
-      job_clusters:
-        - job_cluster_key: asx_stream_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
+      schedule:
+        quartz_cron_expression: "0 0/5 10-16 ? * MON-FRI"
+        timezone_id: "Australia/Sydney"
+        pause_status: "UNPAUSED"
       tasks:
         - task_key: bronze_kafka_stream
-          job_cluster_key: asx_stream_cluster
           notebook_task:
             notebook_path: ../notebooks/bronze_kafka_stream.py
             base_parameters:
               env: dev
-              mode: continuous
+              mode: available_now
     asx_silver_stream:
       name: "[dev] asx_silver_stream"
       max_concurrent_runs: 1
-      job_clusters:
-        - job_cluster_key: asx_stream_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
+      schedule:
+        quartz_cron_expression: "0 0/5 10-16 ? * MON-FRI"
+        timezone_id: "Australia/Sydney"
+        pause_status: "UNPAUSED"
       tasks:
         - task_key: silver_events
-          job_cluster_key: asx_stream_cluster
           notebook_task:
             notebook_path: ../notebooks/silver_events.py
             base_parameters:
               env: dev
-              mode: continuous
+              mode: available_now
     asx_gold_batch:
       name: "[dev] asx_gold_batch"
       # Hourly Gold (Phase 7, DEP3): each consumer (fact, daily, MA)
@@ -85,22 +87,11 @@ resources:
       # from one job run).
       max_concurrent_runs: 1
       schedule:
-        quartz_cron_expression: "0 0 * * * *"
+        quartz_cron_expression: "0 0 * ? * *"
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
-      job_clusters:
-        - job_cluster_key: asx_batch_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: gold_star_schema
-          job_cluster_key: asx_batch_cluster
           notebook_task:
             notebook_path: ../notebooks/gold_star_schema.py
             base_parameters:
@@ -110,7 +101,6 @@ resources:
         # incremental batch (notebooks/gold_streaming_aggregates.py),
         # not a stream, with its own independent gold_ma cursor.
         - task_key: gold_streaming_aggregates
-          job_cluster_key: asx_batch_cluster
           depends_on:
             - task_key: gold_star_schema
           notebook_task:
@@ -127,37 +117,32 @@ resources:
       # max_concurrent_runs 1 prevents overlapping check runs.
       max_concurrent_runs: 1
       schedule:
-        quartz_cron_expression: "0 0/5 10-15 * * MON-FRI"
+        quartz_cron_expression: "0 0/5 10-15 ? * MON-FRI"
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
-      job_clusters:
-        - job_cluster_key: asx_batch_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         # Phase 6 audit M4 (partial): these are argparse CLIs, not
         # notebooks, so they run as spark_python_task — matching the
-        # Phase 5 backfill job.
+        # Phase 5 backfill job. Serverless Python tasks need
+        # environment_key plus the job-level environments entry.
         - task_key: freshness_checks
-          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ../ops/freshness_checks.py
             parameters:
               - "--catalog"
               - "asx_dev"
+          environment_key: default
         - task_key: pipeline_integrity_checks
-          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ../ops/pipeline_integrity_checks.py
             parameters:
               - "--catalog"
               - "asx_dev"
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
     asx_eod_reconciliation:
       name: "[dev] asx_eod_reconciliation"
       # Dev-only schedule (Phase 6, M7): 17:00 Sydney time, Mon–Fri —
@@ -167,30 +152,24 @@ resources:
       # backfill runs (the backfill job itself is manual/unscheduled).
       max_concurrent_runs: 1
       schedule:
-        quartz_cron_expression: "0 0 17 * * MON-FRI"
+        quartz_cron_expression: "0 0 17 ? * MON-FRI"
         timezone_id: "Australia/Sydney"
         pause_status: "UNPAUSED"
-      job_clusters:
-        - job_cluster_key: asx_batch_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         # Phase 6 audit M4 (partial): an argparse CLI, not a notebook,
         # so it runs as spark_python_task — matching the Phase 5
         # backfill job.
         - task_key: recon_eod
-          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ../ops/recon_eod.py
             parameters:
               - "--catalog"
               - "asx_dev"
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
     asx_historical_backfill:
       name: "[dev] asx_historical_backfill"
       # No schedule: manual, dry-run-first, operator-approved only (Phase 5).
@@ -204,19 +183,8 @@ resources:
       # does not serialise against the Silver/Gold jobs, so the
       # operator pause in the runbook still applies (Phase 5 audit M3).
       max_concurrent_runs: 1
-      job_clusters:
-        - job_cluster_key: asx_batch_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: backfill_replay
-          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ../ops/backfill_replay.py
             parameters:
@@ -227,6 +195,11 @@ resources:
               - "--end"
               - "2026-12-02T00:00:00Z"
               - "--dry-run"
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
     asx_integration_test:
       name: "[dev] asx_integration_test"
       # Deployment smoke test (Phase 7, DEP3). Runs the thin
@@ -246,19 +219,8 @@ resources:
       # file and could never fail — the remaining half of the
       # carried-over Phase 1–4 audit M1.)
       max_concurrent_runs: 1
-      job_clusters:
-        - job_cluster_key: asx_batch_cluster
-          new_cluster:
-            spark_version: 16.4.x-scala2.12
-            node_type_id: i3.xlarge
-            autoscale:
-              min_workers: 1
-              max_workers: 2
-            spark_conf:
-              spark.databricks.photon.parquetWriter.enabled: "true"
       tasks:
         - task_key: run_integration_test
-          job_cluster_key: asx_batch_cluster
           spark_python_task:
             python_file: ../ops/run_integration_test.py
             parameters:
@@ -266,3 +228,8 @@ resources:
               - "asx_dev"
               - "--test-schema"
               - "integration_test"
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
