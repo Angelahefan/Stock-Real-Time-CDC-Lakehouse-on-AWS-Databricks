@@ -995,15 +995,32 @@ def _read_silver_accepted(
     """Current Silver rows for the candidate keys (small: one symbol)."""
     if not candidates:
         return {}
-    keys = ", ".join(
-        f"('{c.symbol}', {int(c.bar_ts.timestamp())})" for c in candidates
-    )
+    # NOTE (2026-12-10, live Silver failure): the previous form used a
+    # row-value IN — WHERE (symbol, UNIX_TIMESTAMP(bar_ts)) IN
+    # (('^AXJO', 17968...), ...) — which Spark rejects with
+    # DATATYPE_MISMATCH: the row constructor's struct fields get
+    # different names on the two sides ((symbol, col2) vs (col1, col2)),
+    # so the structs are not the same type. Compare scalars instead,
+    # grouped by symbol; UNIX_TIMESTAMP(bar_ts) is epoch seconds, the
+    # same instant as int(bar_ts.timestamp()). Epochs are deduped per
+    # symbol (a batch can hold the same bar twice).
+    by_symbol: dict[str, set[int]] = {}
+    for c in candidates:
+        by_symbol.setdefault(c.symbol, set()).add(int(c.bar_ts.timestamp()))
+    conds = []
+    for symbol, epochs in sorted(by_symbol.items()):
+        escaped = symbol.replace("'", "''")
+        epochs_csv = ", ".join(str(e) for e in sorted(epochs))
+        conds.append(
+            f"(symbol = '{escaped}' AND UNIX_TIMESTAMP(bar_ts) IN ({epochs_csv}))"
+        )
+    where = " OR ".join(conds)
     rows = spark.sql(  # type: ignore[attr-defined]
         f"""SELECT symbol, bar_ts, open, high, low, close, volume,
             topic, partition, offset, kafka_timestamp,
             override_replay_id
             FROM {catalog}.silver.asx_index_5m
-            WHERE (symbol, UNIX_TIMESTAMP(bar_ts)) IN ({keys})"""
+            WHERE {where}"""
     ).collect()
     accepted = {}
     for r in rows:
