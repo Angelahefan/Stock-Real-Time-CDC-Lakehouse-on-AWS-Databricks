@@ -1391,7 +1391,7 @@ def gold_candidate_rows(
         if version_start == 0:
             dates = spark.sql(  # type: ignore[attr-defined]
                 f"""SELECT DISTINCT symbol,
-                    CAST(bar_ts AT TIME ZONE 'Australia/Sydney' AS DATE)
+                    CAST(from_utc_timestamp(bar_ts, 'Australia/Sydney') AS DATE)
                       AS trading_date
                     FROM {catalog}.silver.asx_index_5m"""
             ).collect()
@@ -1564,7 +1564,7 @@ def apply_gold_daily(
         # Bootstrap: all distinct Sydney dates in Silver.
         dates = spark.sql(  # type: ignore[attr-defined]
             f"""SELECT DISTINCT symbol,
-                CAST(bar_ts AT TIME ZONE 'Australia/Sydney' AS DATE) AS trading_date
+                CAST(from_utc_timestamp(bar_ts, 'Australia/Sydney') AS DATE) AS trading_date
                 FROM {catalog}.silver.asx_index_5m"""
         ).collect()
         affected = {(r["symbol"], r["trading_date"]) for r in dates}
@@ -1617,7 +1617,7 @@ def _compute_daily_rows(
             f"""SELECT symbol, bar_ts, open, high, low, close, volume
                 FROM {catalog}.silver.asx_index_5m
                 WHERE symbol = '{symbol}'
-                  AND CAST(bar_ts AT TIME ZONE 'Australia/Sydney' AS DATE)
+                  AND CAST(from_utc_timestamp(bar_ts, 'Australia/Sydney') AS DATE)
                       = DATE '{trading_date.isoformat()}'
                 ORDER BY bar_ts"""
         ).collect()
