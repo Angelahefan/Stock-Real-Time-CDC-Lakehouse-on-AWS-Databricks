@@ -51,6 +51,7 @@ from asx_index.monitoring import (
 )
 from asx_index.ops import (
     ensure_monitoring_tables,
+    exit_with_code,
     log_run,
     raise_alert,
     run_duration_ms,
@@ -738,4 +739,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_with_code(main(), is_script="__file__" in globals())
