@@ -579,9 +579,9 @@ Storage Credential 已通过 Databricks UI 建立，不在 SQL 文件中创建�
 ### 12.3 Compute
 
 - 当前交互式 SQL 可使用已连接的 Serverless Starter Warehouse。
-- `resources/cluster_policy.json` 管理适用的 classic/job compute cluster 配置，不控制 Serverless Warehouse。
-- Policy 约束包括允许的 Spark Runtime、节点类型、Photon / autoscaling 范围等；具体字段必须符合当前 workspace 和云环境支持的 policy schema。
-- Job 使用哪种 compute（serverless 或 policy-backed job cluster）应在 `resources/asx_index.jobs.yml` 中明确，不可假设 Cluster Policy 自动应用到所有 compute 类型。
+- **工作区只支持 Serverless（2026-12-10 部署时发现）**：`bundle deploy` 会拒绝任何 job cluster（"Only serverless compute is supported in the workspace"）。`resources/asx_index.jobs.yml` 不定义 job cluster；`resources/cluster_policy.json` 是未使用的旧设计产物，不创建、不应用。
+- Notebook 任务不写 cluster 配置即跑在 Serverless 上；`spark_python_task` 任务需要 `environment_key` 加 job 级 `environments`（`environment_version: "2"`）。
+- 部署的 Bronze/Silver 不是 continuous 流，而是每 5 分钟一次的 `available_now` 定时微批（Serverless 不支持 continuous trigger）；checkpoint 跨 run 保留，每次从上次停的地方继续。
 
 ---
 
@@ -599,7 +599,7 @@ Storage Credential 已通过 Databricks UI 建立，不在 SQL 文件中创建�
 2. `silver_events.py`
 3. `gold_streaming_aggregates.py`
 
-负责 Kafka → Bronze → Silver；MA 不属于持续 Streaming workflow，而由小时级 Gold CDF batch 触发。Streaming task 的运行模式、trigger、continuous / available-now 行为和任务依赖必须在 Job YAML 中明确。不能仅凭文件名推断 Job 会自动持续运行。
+负责 Kafka → Bronze → Silver；MA 不属于持续 Streaming workflow，而由小时级 Gold CDF batch 触发。部署的 Bronze/Silver 是每 5 分钟一次的 `available_now` 定时微批（工作区只支持 Serverless，continuous trigger 不可用），不是常驻流；每次运行靠 checkpoint 从上次停的地方继续。Streaming task 的运行模式、trigger、continuous / available-now 行为和任务依赖必须在 Job YAML 中明确。不能仅凭文件名推断 Job 会自动持续运行。
 
 ### 13.2 Batch workflow
 
@@ -788,8 +788,8 @@ AI 不得未经确认擅自改变数据流、表名、接口契约、技术选�
 7. **Structured Streaming checkpoint**：Volume 路径、权限、隔离和恢复测试。
 8. **CDF 与 watermark**：启用 CDF、保留期限、首次启动、失败重跑和 retention 超期恢复。
 9. **迟到 / 修订数据**：Gold fact 与 daily aggregate 如何处理历史 bar 的修订。
-10. **DAB Job compute**：serverless / job cluster 选择，以及 Cluster Policy 是否适用于所选 compute。
-11. **Cluster Policy schema**：节点类型、Runtime、Photon、autoscaling 字段需符合当前 workspace 支持项。
+10. **DAB Job compute**：已确认——工作区只支持 Serverless（2026-12-10 部署时发现），不定义 job cluster，Cluster Policy 不适用。
+11. **Cluster Policy schema**：不适用。`resources/cluster_policy.json` 是未使用的旧设计产物。
 12. **Integration test isolation**：测试 schema / 表、并发运行和清理策略。
 13. **GitHub → AWS OIDC 与 Databricks 身份认证**：角色信任策略、权限最小化和 secret 配置。
 
