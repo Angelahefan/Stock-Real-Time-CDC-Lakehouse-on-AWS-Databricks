@@ -828,6 +828,7 @@ def merge_silver(
     run_id: str | None = None,
     rules: Any | None = None,
     approved_override: bool = False,
+    spark: Any | None = None,
 ) -> dict:
     """Idempotently MERGE one Bronze micro-batch into Silver.
 
@@ -865,6 +866,16 @@ def merge_silver(
     as Silver dedup — correctness comes from foreachBatch + deterministic
     dedup + MERGE (phase-3 plan §5.2). Age is routing, never a DQ
     failure: a valid >24h bar is never quarantined merely for age.
+
+    ``spark`` is the SparkSession to run DDL/MERGE against. Callers on
+    Databricks Serverless (Spark Connect) MUST pass it: deriving the
+    session from ``batch_df.sql_ctx.sparkSession`` is broken there —
+    a Connect DataFrame has no ``sql_ctx`` attribute, and attribute
+    access silently returns a ``Column`` (``batch_df.sql_ctx`` →
+    ``Column("sql_ctx")``), so the first DDL call fails with
+    ``TypeError: 'Column' object is not callable`` (seen live
+    2026-12-10). When ``spark`` is omitted the old derivation is kept
+    for classic Spark / local fakes.
     """
 
     from asx_index.dq import (
@@ -877,7 +888,8 @@ def merge_silver(
     )
     from asx_index.ops import ensure_dq_tables, ensure_ops_tables, write_dq_results
 
-    spark = batch_df.sql_ctx.sparkSession  # type: ignore[attr-defined]
+    if spark is None:
+        spark = batch_df.sql_ctx.sparkSession  # type: ignore[attr-defined]
     ensure_ops_tables(spark, catalog)
     ensure_dq_tables(spark, catalog)
     now = datetime.now(UTC)
