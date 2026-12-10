@@ -51,7 +51,10 @@ ensure_tables(spark, CATALOG)
 
 def process_batch(batch_df, batch_id):
     """One Bronze micro-batch: parse, classify, dedup, MERGE to Silver."""
-    summary = merge_silver(batch_df, CATALOG, batch_id=batch_id)
+    # Pass the notebook session explicitly: on Serverless (Spark
+    # Connect) the session cannot be derived from the batch DataFrame
+    # (batch_df.sql_ctx silently resolves to a Column — see merge_silver).
+    summary = merge_silver(batch_df, CATALOG, batch_id=batch_id, spark=spark)
     print(f"batch {batch_id}: {summary}")
 
 
