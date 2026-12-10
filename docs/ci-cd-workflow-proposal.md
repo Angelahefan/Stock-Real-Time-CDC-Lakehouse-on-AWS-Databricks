@@ -16,10 +16,14 @@ changing the existing checks:
    (was `src tests/unit`), matching the local verification command.
    This closes the Phase 1–4 audit L7 gap (CI did not cover
    `notebooks/` or `ops/`).
-2. **Safe `databricks bundle validate -t dev`** in the check job —
-   guarded by `if: secrets.DATABRICKS_HOST != ''`, so fork PRs (which
-   have no secrets) skip it instead of failing. PRs still get lint +
-   unit tests.
+2. **`databricks bundle validate -t dev`** in the check job —
+   runs on every check. (An earlier draft guarded these steps with
+   `if: secrets.DATABRICKS_HOST != ''` so fork PRs would skip them,
+   but GitHub rejects the `secrets` context in a step `if`
+   condition — run #146 failed on 2026-12-10 with "Unrecognized
+   named-value: 'secrets'" — so the guard was removed. A fork PR
+   without secrets would fail at validation instead of skipping;
+   not a concern for this repo.)
 3. **Trusted `main` deploy job** — runs only on pushes to `main`
    (never on PRs), in the protected GitHub environment `dev`, and
    deploys **dev only** (`databricks bundle deploy -t dev`).
@@ -101,14 +105,14 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: ruff check src tests notebooks ops
       - run: python -m pytest tests/unit -q
-      # Safe bundle validation: only runs when the repo secrets exist
-      # (trusted branches). Fork PRs have no secrets, so the step is
-      # skipped there instead of failing — PRs still get lint + tests.
+      # Bundle validation runs on every check: GitHub does not allow
+      # the `secrets` context in a step `if` condition, so the
+      # secrets-presence guard was removed (2026-12-10). A fork PR
+      # without secrets would fail here instead of skipping — not a
+      # concern for this repo.
       - name: Set up Databricks CLI
-        if: ${{ secrets.DATABRICKS_HOST != '' }}
         uses: databricks/setup-cli@v0
       - name: Validate bundle (dev)
-        if: ${{ secrets.DATABRICKS_HOST != '' }}
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
