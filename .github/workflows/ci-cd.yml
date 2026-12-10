@@ -31,7 +31,7 @@ jobs:
       # without secrets would fail here instead of skipping — not a
       # concern for this repo.
       - name: Set up Databricks CLI
-        uses: databricks/setup-cli@v0
+        uses: databricks/setup-cli@v1
       - name: Validate bundle (dev)
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -50,7 +50,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - uses: databricks/setup-cli@v0
+      - uses: databricks/setup-cli@v1
       - name: Deploy dev bundle
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
