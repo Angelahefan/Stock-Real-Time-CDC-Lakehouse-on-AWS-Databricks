@@ -198,6 +198,26 @@ def test_no_withwatermark_anywhere() -> None:
     assert result["ok"] is True, result["detail"]
 
 
+def test_integration_entrypoint_executes_without___file__() -> None:
+    """DEP3: the entrypoint must survive Databricks serverless
+    execution, which runs the script via exec() with no __file__ in
+    the namespace. The deployed job failed on this 2026-12-10
+    (NameError at the old `Path(__file__).resolve().parent` line).
+    Importing the module in a test defines __file__, so it cannot
+    catch this — exec the source the way the runtime does."""
+    source = (REPO / "ops" / "run_integration_test.py").read_text(
+        encoding="utf-8"
+    )
+    namespace: dict = {"__name__": "exec_check_not_main"}
+    assert "__file__" not in namespace
+    exec(compile(source, "run_integration_test.py", "exec"), namespace)  # noqa: S102 - the point of this test is to exec the file the way Databricks serverless does
+    # Module-level code ran: imports resolved and the ops dir is on
+    # sys.path, so `backfill_replay` (imported by the entrypoint) is
+    # importable from the same path setup.
+    assert "backfill_replay" in namespace
+    assert namespace["EXPECTED_OPS_TABLES"]
+
+
 # ---------------------------------------------------------------------------
 # DEP3: ops/run_integration_test.py against a fake Spark
 # ---------------------------------------------------------------------------
