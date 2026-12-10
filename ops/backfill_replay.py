@@ -45,6 +45,7 @@ sys.path.insert(0, str(_repo_root() / "src"))
 
 from asx_index.errors import PipelineError, sanitize_message
 from asx_index.ops import (
+    exit_with_code,
     log_run,
     update_work_item_status,
 )
@@ -371,4 +372,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_with_code(main(), is_script="__file__" in globals())
