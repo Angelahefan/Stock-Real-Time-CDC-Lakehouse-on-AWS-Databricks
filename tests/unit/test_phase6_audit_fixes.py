@@ -775,8 +775,10 @@ def test_gold_ma_consumer_has_a_job() -> None:
     ).read_text(encoding="utf-8")
     assert "gold_streaming_aggregates" in jobs
     # Phase 7 (DEP2): notebook paths are bundle-relative, not absolute
-    # workspace paths (the old "/notebooks/..." form was wrong).
-    assert "notebook_path: notebooks/gold_streaming_aggregates" in jobs
+    # workspace paths (the old "/notebooks/..." form was wrong). They
+    # are relative to resources/, so they start with "../" (2026-12-10:
+    # plain "notebooks/..." resolved to resources/notebooks/...).
+    assert "notebook_path: ../notebooks/gold_streaming_aggregates.py" in jobs
     assert "notebook_path: /notebooks/gold_streaming_aggregates" not in jobs
 
 
@@ -794,9 +796,9 @@ def test_monitoring_jobs_are_spark_python_tasks_with_narrowed_cron() -> None:
     assert 'quartz_cron_expression: "0 0/5 10-15 * * MON-FRI"' in jobs
     assert "10-16" not in jobs  # no more post-close NOT_APPLICABLE runs
     for cli in (
-        "ops/freshness_checks.py",
-        "ops/pipeline_integrity_checks.py",
-        "ops/recon_eod.py",
+        "../ops/freshness_checks.py",
+        "../ops/pipeline_integrity_checks.py",
+        "../ops/recon_eod.py",
     ):
         assert f"python_file: {cli}" in jobs
     assert "notebook_path: /ops/freshness_checks" not in jobs
