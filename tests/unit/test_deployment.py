@@ -1,8 +1,9 @@
 """Phase 7 (DEP2/DEP3/DEP5): bundle YAML, deployment checks, integration entrypoint.
 
 - DEP2: databricks.yml is dev-only with a stable root; every job in
-  resources/asx_index.jobs.yml has explicit compute, bundle-relative
-  paths, and the backfill job is unscheduled with a dry-run default.
+  resources/asx_index.jobs.yml runs on serverless compute (the
+  workspace rejects job clusters), has bundle-relative paths, and
+  the backfill job is unscheduled with a dry-run default.
 - DEP3: ops/run_integration_test.py passes against a fake Spark and
   fails visibly when an Ops table is missing or Bronze is absent.
 - DEP5: no .withWatermark() anywhere in src/, notebooks/ or ops/;
@@ -87,24 +88,29 @@ def test_backfill_has_no_schedule_and_defaults_to_dry_run() -> None:
     assert job["max_concurrent_runs"] == 1
 
 
-def test_every_task_has_explicit_job_cluster() -> None:
-    policy = json.loads(
-        (REPO / "resources" / "cluster_policy.json").read_text(encoding="utf-8")
-    )["cluster_policy"]
+def test_no_job_clusters_serverless_everywhere() -> None:
+    # 2026-12-10 deploy discovery: the workspace is serverless-only;
+    # `bundle deploy` rejects any job cluster ("Only serverless
+    # compute is supported in the workspace"). Notebook tasks run on
+    # serverless by omitting cluster config; Python tasks need
+    # environment_key plus a job-level environments entry
+    # (environment_version 2). resources/cluster_policy.json is an
+    # unused artifact from the earlier classic-cluster design.
     for key, job in _jobs().items():
-        clusters = {c["job_cluster_key"]: c for c in job["job_clusters"]}
-        assert clusters, f"{key} defines no job cluster"
+        assert "job_clusters" not in job, f"{key} still defines clusters"
         for task in job["tasks"]:
-            assert "job_cluster_key" in task, f"{key}/{task['task_key']}"
-            cluster = clusters[task["job_cluster_key"]]
-            new = cluster["new_cluster"]
-            assert new["spark_version"] == policy["spark_version"]["value"]
-            assert new["node_type_id"] in policy["node_type_id"]["values"]
-            assert new["autoscale"]["min_workers"] >= 1
-            assert (
-                new["autoscale"]["max_workers"]
-                <= policy["autoscale.max_workers"]["maxValue"]
-            )
+            assert "job_cluster_key" not in task, f"{key}/{task['task_key']}"
+            assert "new_cluster" not in task, f"{key}/{task['task_key']}"
+            assert "existing_cluster_id" not in task, f"{key}/{task['task_key']}"
+            if "spark_python_task" in task:
+                assert task.get("environment_key") == "default", (
+                    f"{key}/{task['task_key']}: Python task needs "
+                    "environment_key for serverless"
+                )
+        if any("spark_python_task" in t for t in job["tasks"]):
+            envs = {e["environment_key"]: e for e in job.get("environments", [])}
+            assert "default" in envs, f"{key} has Python tasks but no environment"
+            assert envs["default"]["spec"]["environment_version"] == "2"
 
 
 def test_notebook_and_python_paths_are_bundle_relative() -> None:
@@ -135,7 +141,7 @@ def test_monitoring_and_eod_schedules_are_sydney() -> None:
 
 def test_gold_batch_is_hourly_and_serialized() -> None:
     job = _jobs()["asx_gold_batch"]
-    assert job["schedule"]["quartz_cron_expression"] == "0 0 * * * *"
+    assert job["schedule"]["quartz_cron_expression"] == "0 0 * ? * *"
     assert job["schedule"]["timezone_id"] == "Australia/Sydney"
     assert job["max_concurrent_runs"] == 1
     tasks = {t["task_key"]: t for t in job["tasks"]}
@@ -145,12 +151,22 @@ def test_gold_batch_is_hourly_and_serialized() -> None:
     ]
 
 
-def test_streaming_jobs_pin_continuous_mode() -> None:
+def test_streaming_jobs_are_scheduled_available_now() -> None:
+    # Serverless cannot run continuous triggers (observed 2026-12-09),
+    # so the deployed streams are scheduled available_now micro-batches
+    # every 5 minutes during the Sydney session (2026-12-10 deploy).
+    # Checkpoints persist across runs, so each run picks up where the
+    # last left off.
     for key in ("asx_bronze_stream", "asx_silver_stream"):
         job = _jobs()[key]
         assert job["max_concurrent_runs"] == 1
+        assert (
+            job["schedule"]["quartz_cron_expression"]
+            == "0 0/5 10-16 ? * MON-FRI"
+        )
+        assert job["schedule"]["timezone_id"] == "Australia/Sydney"
         params = job["tasks"][0]["notebook_task"]["base_parameters"]
-        assert params["mode"] == "continuous"
+        assert params["mode"] == "available_now"
         assert params["env"] == "dev"
 
 
