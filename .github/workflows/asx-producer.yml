@@ -1,0 +1,29 @@
+name: ASX producer (Yahoo -> Aiven Kafka)
+
+on:
+  schedule:
+    # Every 5 minutes. The producer's Sydney session guard no-ops
+    # outside market hours (weekdays 10:00-16:30 Australia/Sydney),
+    # so no timezone math is needed in the cron.
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}  # manual "Run workflow" button
+
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Write Aiven CA certificate
+        run: printf '%s' "${{ secrets.KAFKA_SSL_CA_PEM }}" > ca.pem
+      - name: Run producer once
+        env:
+          KAFKA_BOOTSTRAP_SERVERS: ${{ secrets.KAFKA_BOOTSTRAP_SERVERS }}
+          KAFKA_SASL_USERNAME: ${{ secrets.KAFKA_SASL_USERNAME }}
+          KAFKA_SASL_PASSWORD: ${{ secrets.KAFKA_SASL_PASSWORD }}
+          KAFKA_SSL_CA_LOCATION: ${{ github.workspace }}/ca.pem
+        run: python src/ingestion/intraday_index_ingest.py --once
