@@ -28,6 +28,7 @@ import backfill_replay
 import run_integration_test
 
 from asx_index.config import load_config
+from asx_index.ops import exit_with_code
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -216,6 +217,54 @@ def test_integration_entrypoint_executes_without___file__() -> None:
     # importable from the same path setup.
     assert "backfill_replay" in namespace
     assert namespace["EXPECTED_OPS_TABLES"]
+
+
+def test_exit_with_code_script_mode() -> None:
+    """Plain `python ops/x.py` runs need SystemExit so the shell sees
+    the exit code."""
+    with pytest.raises(SystemExit) as excinfo:
+        exit_with_code(0, is_script=True)
+    assert excinfo.value.code == 0
+    with pytest.raises(SystemExit) as excinfo:
+        exit_with_code(2, is_script=True)
+    assert excinfo.value.code == 2
+
+
+def test_exit_with_code_exec_mode() -> None:
+    """Under Databricks serverless exec() there is no __file__ and a
+    raised SystemExit — even 0 — fails the task (2026-12-10: the
+    integration-test job failed with `SystemExit: 0` although all 8
+    checks had passed). Success returns normally; failure raises
+    RuntimeError so the task still fails visibly."""
+    assert exit_with_code(0, is_script=False) is None
+    with pytest.raises(RuntimeError, match="exited with code 1"):
+        exit_with_code(1, is_script=False)
+
+
+def test_no_bare_system_exit_in_ops_entrypoints() -> None:
+    """Every ops entrypoint must exit via exit_with_code: a bare
+    `raise SystemExit(main())` fails the deployed task even when
+    main() returns 0 (2026-12-10 integration-test run)."""
+    for path in sorted((REPO / "ops").glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        assert "raise SystemExit(main())" not in text, path.name
+    entrypoints = [
+        "backfill_replay.py",
+        "checkpoint_recovery.py",
+        "dq_gate.py",
+        "freshness_checks.py",
+        "pipeline_integrity_checks.py",
+        "quarantine_review.py",
+        "recon_eod.py",
+        "rollback_restore.py",
+        "run_integration_test.py",
+    ]
+    for name in entrypoints:
+        text = (REPO / "ops" / name).read_text(encoding="utf-8")
+        assert (
+            'exit_with_code(main(), is_script="__file__" in globals())'
+            in text
+        ), name
 
 
 # ---------------------------------------------------------------------------
