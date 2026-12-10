@@ -66,7 +66,7 @@ import backfill_replay
 
 from asx_index.config import load_config
 from asx_index.dq import DISPOSITION_VALID, default_rules, evaluate_record
-from asx_index.ops import safe_log_run
+from asx_index.ops import exit_with_code, safe_log_run
 from asx_index.tables import (
     AUTOMATIC_LATE,
     HISTORICAL_PENDING,
@@ -541,4 +541,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_with_code(main(), is_script="__file__" in globals())
