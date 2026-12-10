@@ -23,7 +23,9 @@ changing the existing checks:
    condition — run #146 failed on 2026-12-10 with "Unrecognized
    named-value: 'secrets'" — so the guard was removed. A fork PR
    without secrets would fail at validation instead of skipping;
-   not a concern for this repo.)
+   not a concern for this repo. Run #147 the same evening also
+   showed `databricks/setup-cli@v0` does not resolve — the action
+   is at v1 now, so both references use `@v1`.)
 3. **Trusted `main` deploy job** — runs only on pushes to `main`
    (never on PRs), in the protected GitHub environment `dev`, and
    deploys **dev only** (`databricks bundle deploy -t dev`).
@@ -111,7 +113,7 @@ jobs:
       # without secrets would fail here instead of skipping — not a
       # concern for this repo.
       - name: Set up Databricks CLI
-        uses: databricks/setup-cli@v0
+        uses: databricks/setup-cli@v1
       - name: Validate bundle (dev)
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -130,7 +132,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - uses: databricks/setup-cli@v0
+      - uses: databricks/setup-cli@v1
       - name: Deploy dev bundle
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
