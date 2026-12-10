@@ -48,7 +48,7 @@ resources:
         - task_key: bronze_kafka_stream
           job_cluster_key: asx_stream_cluster
           notebook_task:
-            notebook_path: notebooks/bronze_kafka_stream.py
+            notebook_path: ../notebooks/bronze_kafka_stream.py
             base_parameters:
               env: dev
               mode: continuous
@@ -69,7 +69,7 @@ resources:
         - task_key: silver_events
           job_cluster_key: asx_stream_cluster
           notebook_task:
-            notebook_path: notebooks/silver_events.py
+            notebook_path: ../notebooks/silver_events.py
             base_parameters:
               env: dev
               mode: continuous
@@ -102,7 +102,7 @@ resources:
         - task_key: gold_star_schema
           job_cluster_key: asx_batch_cluster
           notebook_task:
-            notebook_path: notebooks/gold_star_schema.py
+            notebook_path: ../notebooks/gold_star_schema.py
             base_parameters:
               env: dev
         # Phase 6 audit M1 (carried over from the Phase 1–4 audit):
@@ -114,7 +114,7 @@ resources:
           depends_on:
             - task_key: gold_star_schema
           notebook_task:
-            notebook_path: notebooks/gold_streaming_aggregates.py
+            notebook_path: ../notebooks/gold_streaming_aggregates.py
             base_parameters:
               env: dev
     asx_monitoring:
@@ -147,14 +147,14 @@ resources:
         - task_key: freshness_checks
           job_cluster_key: asx_batch_cluster
           spark_python_task:
-            python_file: ops/freshness_checks.py
+            python_file: ../ops/freshness_checks.py
             parameters:
               - "--catalog"
               - "asx_dev"
         - task_key: pipeline_integrity_checks
           job_cluster_key: asx_batch_cluster
           spark_python_task:
-            python_file: ops/pipeline_integrity_checks.py
+            python_file: ../ops/pipeline_integrity_checks.py
             parameters:
               - "--catalog"
               - "asx_dev"
@@ -187,7 +187,7 @@ resources:
         - task_key: recon_eod
           job_cluster_key: asx_batch_cluster
           spark_python_task:
-            python_file: ops/recon_eod.py
+            python_file: ../ops/recon_eod.py
             parameters:
               - "--catalog"
               - "asx_dev"
@@ -218,7 +218,7 @@ resources:
         - task_key: backfill_replay
           job_cluster_key: asx_batch_cluster
           spark_python_task:
-            python_file: ops/backfill_replay.py
+            python_file: ../ops/backfill_replay.py
             parameters:
               - "--source"
               - "bronze"
@@ -260,7 +260,7 @@ resources:
         - task_key: run_integration_test
           job_cluster_key: asx_batch_cluster
           spark_python_task:
-            python_file: ops/run_integration_test.py
+            python_file: ../ops/run_integration_test.py
             parameters:
               - "--catalog"
               - "asx_dev"
