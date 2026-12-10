@@ -596,10 +596,21 @@ def ensure_tables(spark: object, catalog: str) -> None:
     # Silver table may already exist from before the override marker
     # was added (Phase 5 audit H1): add the column idempotently.
     # Existing rows get NULL (ordinary rows — no override).
-    sql(
-        f"""ALTER TABLE {catalog}.silver.asx_index_5m
-            ADD COLUMN IF NOT EXISTS override_replay_id STRING"""
-    )
+    # NOTE (2026-12-10, live Bronze failure): `ADD COLUMN IF NOT
+    # EXISTS` is NOT accepted by the Spark SQL parser on the
+    # Databricks runtime ([PARSE_SYNTAX_ERROR] at 'EXISTS'), so check
+    # the schema first and add the column only when it is missing.
+    existing_cols = [
+        row["col_name"]
+        for row in sql(
+            f"DESCRIBE TABLE {catalog}.silver.asx_index_5m"
+        ).collect()
+    ]
+    if "override_replay_id" not in existing_cols:
+        sql(
+            f"""ALTER TABLE {catalog}.silver.asx_index_5m
+            ADD COLUMN override_replay_id STRING"""
+        )
     sql(
         f"""CREATE TABLE IF NOT EXISTS {catalog}.gold.fact_asx_index_5m (
             symbol STRING NOT NULL, bar_ts TIMESTAMP NOT NULL,
