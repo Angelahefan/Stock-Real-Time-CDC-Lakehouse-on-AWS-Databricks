@@ -108,16 +108,22 @@ def test_every_task_has_explicit_job_cluster() -> None:
 
 
 def test_notebook_and_python_paths_are_bundle_relative() -> None:
+    # Paths in resources/asx_index.jobs.yml resolve relative to that
+    # file's directory (resources/), the way the Databricks CLI resolves
+    # them — a plain "notebooks/..." would look for
+    # resources/notebooks/... and fail bundle validate (2026-12-10).
+    resources_dir = REPO / "resources"
     for key, job in _jobs().items():
         for task in job["tasks"]:
             if "notebook_task" in task:
                 path = task["notebook_task"]["notebook_path"]
                 assert not path.startswith("/"), f"{key}: absolute {path}"
-                assert (REPO / path).with_suffix(".py").exists(), f"{key}: {path}"
+                assert path.endswith(".py"), f"{key}: {path} needs .py"
+                assert (resources_dir / path).exists(), f"{key}: {path}"
             if "spark_python_task" in task:
                 path = task["spark_python_task"]["python_file"]
                 assert not path.startswith("/"), f"{key}: absolute {path}"
-                assert (REPO / path).exists(), f"{key}: {path}"
+                assert (resources_dir / path).exists(), f"{key}: {path}"
 
 
 def test_monitoring_and_eod_schedules_are_sydney() -> None:
@@ -155,7 +161,7 @@ def test_integration_job_is_a_real_entrypoint_not_a_pytest_file() -> None:
     task = job["tasks"][0]
     assert "notebook_task" not in task, "must not point at a pytest file"
     python_task = task["spark_python_task"]
-    assert python_task["python_file"] == "ops/run_integration_test.py"
+    assert python_task["python_file"] == "../ops/run_integration_test.py"
     params = python_task["parameters"]
     assert params == [
         "--catalog",
