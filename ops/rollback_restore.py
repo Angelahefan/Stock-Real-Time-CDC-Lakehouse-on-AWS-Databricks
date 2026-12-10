@@ -40,7 +40,7 @@ def _repo_root() -> Path:
 sys.path.insert(0, str(_repo_root() / "src"))
 
 from asx_index.errors import RestoreError, sanitize_message
-from asx_index.ops import log_run
+from asx_index.ops import exit_with_code, log_run
 from asx_index.recovery import (
     plan_restore,
     validate_restore_execution,
@@ -171,4 +171,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_with_code(main(), is_script="__file__" in globals())
