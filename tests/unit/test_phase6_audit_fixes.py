@@ -793,8 +793,15 @@ def test_monitoring_jobs_are_spark_python_tasks_with_narrowed_cron() -> None:
         / "resources"
         / "asx_index.jobs.yml"
     ).read_text(encoding="utf-8")
-    assert 'quartz_cron_expression: "0 0/5 10-15 * * MON-FRI"' in jobs
-    assert "10-16" not in jobs  # no more post-close NOT_APPLICABLE runs
+    assert 'quartz_cron_expression: "0 0/5 10-15 ? * MON-FRI"' in jobs
+    # The MONITORING cron stays narrowed to 10-15: the 16:00 run onwards
+    # would only record NOT_APPLICABLE after the 16:00 close. (The
+    # Bronze/Silver stream schedules legitimately use 10-16, so this
+    # is checked on the monitoring job itself, not the whole file.)
+    import yaml
+
+    parsed = yaml.safe_load(jobs)["resources"]["jobs"]["asx_monitoring"]
+    assert "10-16" not in parsed["schedule"]["quartz_cron_expression"]
     for cli in (
         "../ops/freshness_checks.py",
         "../ops/pipeline_integrity_checks.py",
