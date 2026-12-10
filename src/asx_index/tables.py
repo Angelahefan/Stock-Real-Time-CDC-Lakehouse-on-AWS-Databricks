@@ -70,7 +70,7 @@ AUTOMATIC_LATE_HOURS_DEFAULT = 24
 #: ``effective_age = (arrival - bar_ts) - allowance``.
 #: 30 minutes covers the observed ~20-minute lag plus headroom; reassess
 #: in Phase 6 after observing the real arrival-delay distribution.
-#: DECISION TO CONFIRM with Angela: allowance = 30 minutes.
+#: Confirmed with Angela 2026-12-10: keep 30 minutes.
 SOURCE_LAG_ALLOWANCE_MINUTES = 30
 
 NORMAL = "normal"
