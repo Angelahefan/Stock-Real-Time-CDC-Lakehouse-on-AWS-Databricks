@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from asx_index.tables import merge_silver
+from asx_index.tables import SilverCandidate, _read_silver_accepted, merge_silver
 
 
 class _FakeColumn:
@@ -120,3 +120,87 @@ def test_merge_silver_without_spark_fails_like_production() -> None:
     batch = _ConnectBatchDF([])
     with pytest.raises(TypeError, match="'Column' object is not callable"):
         merge_silver(batch, "asx_dev", batch_id=1)
+
+
+def _candidate(bar_ts: datetime, *, symbol: str = "^AXJO") -> SilverCandidate:
+    return SilverCandidate(
+        symbol=symbol,
+        bar_ts=bar_ts,
+        open=9100.0,
+        high=9110.0,
+        low=9090.0,
+        close=9100.0,
+        volume=None,
+        topic="asx_index_5m",
+        partition=0,
+        offset=1,
+        kafka_timestamp=bar_ts,
+    )
+
+
+class _SelectFakeSpark(FakeSpark):
+    """Answers every SELECT with the given rows."""
+
+    def __init__(self, rows):
+        super().__init__()
+        self._rows = rows
+
+    def sql(self, query):
+        self.statements.append(query)
+        return _FakeResult(list(self._rows))
+
+
+def test_read_silver_accepted_uses_scalar_conditions_not_row_in() -> None:
+    """Live failure 2026-12-10: the row-value IN
+    ``(symbol, UNIX_TIMESTAMP(bar_ts)) IN (('^AXJO', ...), ...)`` was
+    rejected with DATATYPE_MISMATCH — the two sides' structs have
+    different field names. The lookup must compare scalars instead."""
+    spark = _SelectFakeSpark([])
+    t1 = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
+    t2 = datetime(2026, 12, 10, 1, 5, tzinfo=UTC)
+    accepted = _read_silver_accepted(
+        spark, "asx_dev", [_candidate(t1), _candidate(t2), _candidate(t1)]
+    )
+    assert accepted == {}
+    assert len(spark.statements) == 1
+    sql = spark.statements[0]
+    assert "IN (('" not in sql
+    assert "symbol = '^AXJO' AND UNIX_TIMESTAMP(bar_ts) IN (" in sql
+    # Duplicate bar deduped: each epoch appears exactly once.
+    assert sql.count(str(int(t1.timestamp()))) == 1
+    assert sql.count(str(int(t2.timestamp()))) == 1
+
+
+def test_read_silver_accepted_groups_by_symbol_and_reads_rows() -> None:
+    spark = _SelectFakeSpark(
+        [
+            {
+                "symbol": "^AXJO",
+                "bar_ts": datetime(2026, 12, 10, 1, 0),  # naive, as Spark returns
+                "open": 9100.0,
+                "high": 9110.0,
+                "low": 9090.0,
+                "close": 9100.0,
+                "volume": None,
+                "topic": "asx_index_5m",
+                "partition": 0,
+                "offset": 7,
+                "kafka_timestamp": datetime(2026, 12, 10, 1, 10, tzinfo=UTC),
+                "override_replay_id": None,
+            }
+        ]
+    )
+    t1 = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
+    accepted = _read_silver_accepted(
+        spark,
+        "asx_dev",
+        [_candidate(t1), _candidate(t1, symbol="^AXJO2")],
+    )
+    sql = spark.statements[0]
+    assert "symbol = '^AXJO'" in sql
+    assert " OR " in sql
+    assert "symbol = '^AXJO2'" in sql
+    assert len(accepted) == 1
+    row = accepted[("^AXJO", t1)]
+    assert row.offset == 7
+    assert row.bar_ts.tzinfo is not None
