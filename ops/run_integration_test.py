@@ -56,7 +56,11 @@ def _repo_root() -> Path:
 
 
 sys.path.insert(0, str(_repo_root() / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The ops/ directory itself, derived from the repo root walk-up —
+# NOT from __file__: Databricks serverless spark_python_task runs
+# the script via exec(), where __file__ is not defined (the deployed
+# integration-test job failed on this 2026-12-10 with NameError).
+sys.path.insert(0, str(_repo_root() / "ops"))
 
 import backfill_replay
 
