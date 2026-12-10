@@ -84,7 +84,9 @@ flowchart TD
 - Verify job ownership: DAB does not automatically adopt arbitrary existing UI-created jobs.
 - Resolve runtime configuration and secret references at deployment/execution time; never hardcode credentials in YAML.
 - Ensure `src/asx_index` imports work from all deployed notebook and Python task entrypoints.
-- `cluster_policy.json` is an artifact in Git; it does **not** automatically create or apply a Databricks cluster policy. Verify actual policy ID and permissions.
+- `cluster_policy.json` is an unused artifact in Git: the workspace
+  is serverless-only (found 2026-12-10 at deploy), so no cluster
+  policy is created or applied. Do not add one.
 - Do not introduce a `prod` target, tag-based deploy or an automatic backfill schedule.
 
 ### 4.2 Approved late-data configuration
@@ -112,7 +114,7 @@ flowchart TD
 - Normal arrivals `<=30m` and valid late arrivals `>30m <=24h` follow the same Silver path; record classification metrics.
 - Valid `>24h` arrivals remain in Bronze and a durable historical work-item contract, not age-only DQ quarantine.
 - Start long-running streaming tasks independently; never chain endless streams sequentially behind each other's completion.
-- Validate actual Databricks Jobs task/continuous modes and checkpoint permissions on the chosen runtime.
+- Validate actual Databricks Jobs task modes and checkpoint permissions on the chosen runtime. Deployed streams are scheduled `available_now` micro-batches (Serverless cannot run continuous triggers); the notebooks' own default is also `available_now`.
 
 ### 5.2 Incremental Gold workflow
 
@@ -159,8 +161,13 @@ flowchart TD
 
 ### Compute
 
-- Use compatible Databricks Python/PySpark job compute. The Serverless Starter SQL Warehouse is for SQL inspection, not a substitute for Spark notebook execution.
-- Verify actual runtime, Photon/instance constraints, autoscaling, cluster policy permissions and networking to Kafka from the chosen compute.
+- **Serverless only (2026-12-10):** the workspace rejects job
+  clusters, so all jobs run on serverless compute. Notebook tasks
+  omit cluster config; Python tasks need `environment_key` plus a
+  job-level `environments` entry. The Serverless Starter SQL
+  Warehouse is for SQL inspection, not a substitute for Spark
+  notebook execution.
+- Verify actual runtime and networking to Kafka from the chosen compute.
 - Keep dev costs bounded; explicitly review long-running stream cost and shutdown/restart behavior.
 - Ensure the backfill job's compute can access Bronze, Silver, Gold, Ops and required checkpoint volumes without excessive privileges.
 
@@ -248,7 +255,8 @@ The integration job invocation must use the **actual resource key** in `resource
 ### DEP1. Inventory deployment prerequisites
 
 1. Inspect actual Phase 1–6 code, configs, DAB files, jobs, tests and Ops contracts.
-2. Verify Databricks CLI authentication, `asx_dev`, compute, cluster policy, Kafka network path and permissions.
+2. Verify Databricks CLI authentication, `asx_dev`, serverless
+   compute, Kafka network path and permissions.
 3. Identify UI-managed versus bundle-managed resources and approved historical-work-item storage.
 4. Confirm late-arrival and backfill behavior is implemented/tested before deployment automation.
 
