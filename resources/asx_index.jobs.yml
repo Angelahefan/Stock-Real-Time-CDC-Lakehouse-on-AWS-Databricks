@@ -48,7 +48,7 @@ resources:
         - task_key: bronze_kafka_stream
           job_cluster_key: asx_stream_cluster
           notebook_task:
-            notebook_path: notebooks/bronze_kafka_stream
+            notebook_path: notebooks/bronze_kafka_stream.py
             base_parameters:
               env: dev
               mode: continuous
@@ -69,7 +69,7 @@ resources:
         - task_key: silver_events
           job_cluster_key: asx_stream_cluster
           notebook_task:
-            notebook_path: notebooks/silver_events
+            notebook_path: notebooks/silver_events.py
             base_parameters:
               env: dev
               mode: continuous
@@ -102,7 +102,7 @@ resources:
         - task_key: gold_star_schema
           job_cluster_key: asx_batch_cluster
           notebook_task:
-            notebook_path: notebooks/gold_star_schema
+            notebook_path: notebooks/gold_star_schema.py
             base_parameters:
               env: dev
         # Phase 6 audit M1 (carried over from the Phase 1–4 audit):
@@ -114,7 +114,7 @@ resources:
           depends_on:
             - task_key: gold_star_schema
           notebook_task:
-            notebook_path: notebooks/gold_streaming_aggregates
+            notebook_path: notebooks/gold_streaming_aggregates.py
             base_parameters:
               env: dev
     asx_monitoring:
