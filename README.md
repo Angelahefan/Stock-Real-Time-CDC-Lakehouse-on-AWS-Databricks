@@ -29,7 +29,7 @@ Bronze / Silver / Gold). Development environment only — no production target.
   `foreachBatch` MERGE, Gold fact/daily/MA5/MA20 via CDF cursors) is
   implemented and pushed. Bronze Databricks fixes landed 2026-12-09
   (repo-root import for Git-folder runs, `available_now` default for
-  ad-hoc runs with jobs pinning `continuous`, shaded JAAS login module,
+  ad-hoc runs, shaded JAAS login module,
   Aiven CA PEM truststore). Silver/Gold runs on Databricks still pending;
   first live end-to-end trace (Yahoo → Aiven → Bronze → Silver → Gold)
   awaits a market-hours producer run.
@@ -69,7 +69,7 @@ Bronze / Silver / Gold). Development environment only — no production target.
   added the `ops.monitoring_metrics` table, accepted by Angela and
   recorded in `docs/architecture-decisions.md` §6.13.
 - **Phase 7 — code done, workspace steps pending:** deployment
-  (dev-only bundle with explicit job clusters and bundle-relative
+  (dev-only bundle with serverless compute and bundle-relative
   paths, `ops/run_integration_test.py` smoke-test job, pinned
   dependencies, CI workflow proposal in
   `docs/ci-cd-workflow-proposal.md`). Local checks pass: `pytest`
@@ -243,8 +243,9 @@ The rollback-of-rollback is restoring to the pre-restore version
   tracker — never paste it in chat); the producer env var
   `KAFKA_SASL_PASSWORD` must match the rotated value.
 - **Streaming trigger error on Serverless**: ad-hoc runs use
-  `mode=available_now`; deployed jobs pin `mode: continuous` in
-  `resources/asx_index.jobs.yml`.
+  `mode=available_now`; deployed stream jobs are scheduled
+  `available_now` micro-batches every 5 minutes (the workspace is
+  serverless-only, so `continuous` cannot deploy).
 - **Gold consumer stalled after a double correction in one window**:
   fixed in Phase 3 (CDF changes are deduped by business key); if a
   consumer still stalls, check its gate row in `ops.dq_gate_results`
@@ -425,20 +426,22 @@ operational entrypoints live in `ops/`.
   a pytest file — now fixed).
 - **DEP2 bundle:** `databricks.yml` is dev-only with an explicit
   stable root (`/Workspace/Users/<you>/.bundle/asx_index/dev`);
-  `resources/asx_index.jobs.yml` gives every task an explicit job
-  cluster (mirroring `resources/cluster_policy.json`: Spark
-  16.4.x-scala2.12, i3.xlarge, autoscale 1–2, Photon parquet
-  writer) and bundle-relative notebook/python paths. The backfill
-  job stays unscheduled with a dry-run default. Dependencies are
-  pinned in `requirements.txt` / `requirements-dev.txt` (except
-  `delta-spark`, which is not installed locally — see the comment
-  in the file).
-- **DEP3 jobs:** Bronze/Silver stream independently with distinct
-  checkpoints (`mode: continuous` pinned in the deployed jobs;
-  ad-hoc runs default to `available_now`); Gold runs hourly with
-  serialized fact/daily → MA consumers and independent CDF cursors;
-  monitoring/EOD keep their Sydney/DST-aware schedules; the
-  integration job now runs the real `ops/run_integration_test.py`
+  `resources/asx_index.jobs.yml` runs every task on serverless
+  compute — the workspace rejects job clusters (found 2026-12-10
+  at deploy; `resources/cluster_policy.json` is an unused artifact)
+  — with bundle-relative notebook/python paths (relative to
+  `resources/`, so prefixed `../`). The backfill job stays
+  unscheduled with a dry-run default. Dependencies are pinned in
+  `requirements.txt` / `requirements-dev.txt` (except `delta-spark`,
+  which is not installed locally — see the comment in the file).
+- **DEP3 jobs:** Bronze/Silver run as scheduled `available_now`
+  micro-batches every 5 minutes during the Sydney session
+  (Serverless cannot run continuous triggers; checkpoints persist
+  across runs); ad-hoc runs also default to `available_now`. Gold
+  runs hourly with serialized fact/daily → MA consumers and
+  independent CDF cursors; monitoring/EOD keep their Sydney/DST-aware
+  schedules (Quartz: one of day-of-month / day-of-week must be `?`);
+  the integration job now runs the real `ops/run_integration_test.py`
   smoke test (imports, config, 30m/24h routing, DQ separation,
   backfill authorisation, scratch-table write/read/drop, Ops tables,
   no-watermark guard) instead of a pytest file.
@@ -453,12 +456,9 @@ operational entrypoints live in `ops/`.
 1. Install the Databricks CLI and authenticate:
    `databricks auth login --host https://dbc-8905f1f8-8da3.cloud.databricks.com`
    then confirm with `databricks auth describe`.
-2. Create the cluster policy from `resources/cluster_policy.json`
-   in the workspace (Workspace → Compute → Policies → Create).
-   Copy its policy ID into each `job_cluster`'s `new_cluster`
-   (`policy_id: <id>`) — or leave `policy_id` out and rely on the
-   explicit cluster definitions, which mirror the policy values.
-   Record which option was chosen.
+2. No cluster policy step: the workspace is serverless-only
+   (found 2026-12-10 at deploy), so no policy is created and
+   `resources/cluster_policy.json` is unused. Skip it.
 3. Confirm the Step 1 infrastructure still exists: catalog
    `asx_dev`, schemas bronze/silver/gold/ops, S3
    `s3://databricks-stock-stream/asx_dev/`, storage credential
@@ -473,8 +473,9 @@ databricks bundle validate -t dev
 
 Must pass with no errors. Check the printed resource mapping lists
 the 7 jobs below and that the notebook/python paths resolve against
-the bundle root. If validation fails, stop: fix the YAML/variables/
-permissions and revalidate — do not deploy around it.
+the `resources/` folder (they are prefixed `../`). If validation
+fails, stop: fix the YAML/variables/permissions and revalidate — do
+not deploy around it.
 
 ### Step 2 — Manual dev deploy (DEP4, NOT DONE — needs workspace)
 
@@ -484,7 +485,7 @@ databricks bundle deploy -t dev
 
 Record the commit SHA, the target (`dev`), the workspace root
 (`/Workspace/Users/<you>/.bundle/asx_index/dev`) and the 7 job IDs
-from the Jobs UI. Inspect in the UI: job definitions, job clusters,
+from the Jobs UI. Inspect in the UI: job definitions, schedules,
 permissions. Confirm no unrelated UI-managed job was adopted or
 changed — DAB does not automatically adopt arbitrary existing jobs,
 so anything unexpected is a stop-and-investigate, not a deploy.
