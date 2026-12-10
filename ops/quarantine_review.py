@@ -64,7 +64,7 @@ from asx_index.dq import (
     evaluate_payload,
     revalidate_quarantine_record,
 )
-from asx_index.ops import update_quarantine_status
+from asx_index.ops import exit_with_code, update_quarantine_status
 from asx_index.tables import SilverCandidate, merge_silver
 
 
@@ -302,4 +302,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_with_code(main(), is_script="__file__" in globals())
