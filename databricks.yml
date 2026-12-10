@@ -25,7 +25,12 @@ targets:
     mode: development
     default: true
     workspace:
-      host: ${workspace.host}
+      # Real workspace host. This was `${workspace.host}` (a leftover
+      # template placeholder, not a real bundle variable) — the CLI
+      # took it literally and every command failed with
+      # `parse "https://${workspace.host}": invalid character "{"`.
+      # Fixed 2026-12-10 during deploy setup.
+      host: https://dbc-8905f1f8-8da3.cloud.databricks.com
       # Stable deployment root (Phase 7, DEP2): repeated
       # `databricks bundle deploy -t dev` updates the same
       # bundle-managed resources instead of creating new ones.
