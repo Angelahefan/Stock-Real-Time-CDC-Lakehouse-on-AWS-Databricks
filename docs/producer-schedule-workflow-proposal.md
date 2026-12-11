@@ -1,5 +1,15 @@
 # Producer schedule — GitHub Actions proposal (free)
 
+> **Update 2026-12-11:** GitHub Actions' own schedule trigger proved
+> unreliable on its first live day (one scheduled run in ~4 hours
+> instead of every 5 minutes). The workflow file below is unchanged,
+> but the primary trigger is now an AWS Lambda: EventBridge Scheduler
+> every 5 min in ASX hours → Lambda → `workflow_dispatch` (code and
+> console setup in `aws/lambda-trigger/README.md`; $0/month within
+> the always-free tiers). The Databricks Job route was considered
+> first and dropped before any code was written. The `schedule:`
+> block in the workflow stays as a backup for now.
+
 The producer (`src/ingestion/intraday_index_ingest.py --once`) fetches
 Yahoo Finance `^AXJO` 5-minute bars and publishes them to Aiven Kafka.
 It has a built-in Sydney session guard: outside weekdays 10:00–16:30
