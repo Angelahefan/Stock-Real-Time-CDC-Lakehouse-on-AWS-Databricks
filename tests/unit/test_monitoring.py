@@ -159,7 +159,7 @@ def test_load_slas_reads_repo_config() -> None:
     slas = load_slas(path)
     assert slas.dataset_sla_minutes["silver_asx_index_5m"] == 5
     assert slas.dataset_sla_minutes["gold_fact_asx_index_5m"] == 120
-    assert slas.source_grace_minutes == 5
+    assert slas.source_grace_minutes == 20
 
 
 def test_load_slas_rejects_bad_file(tmp_path: Path) -> None:
@@ -202,6 +202,54 @@ def test_stale_when_due_bar_missing() -> None:
     # Due bar 12:00 AEDT (01:00 UTC); lag is event-time, not wall-clock.
     assert outcome.lag_minutes == 15.0
     assert outcome.ingestion_lag_minutes == 25.0
+
+
+def test_fresh_with_yahoo_publish_lag_and_grace_20() -> None:
+    # Healthy state: Yahoo publishes ~20 minutes late, so at an
+    # 11:00 check the newest Silver bar is 10:35 (25 minutes old),
+    # sometimes 10:30 (30 minutes old). Grace 20 (config) absorbs
+    # the provider delay; with the old grace of 5 the same state
+    # false-alarmed STALE all day (2026-12-11: Monitoring failed
+    # 70 of 72 runs).
+    now = _syd(2026, 12, 14, 11, 0)  # Monday
+    for hour, minute, lag in ((10, 35, 0.0), (10, 30, 5.0)):
+        outcome = evaluate_freshness(
+            dataset="silver.asx_index_5m",
+            last_event_ts=_syd(2026, 12, 14, hour, minute),
+            last_ingested_at=now,
+            now=now,
+            sla_minutes=5,
+            source_grace_minutes=20,
+        )
+        assert outcome.status == "FRESH"
+        assert outcome.lag_minutes == lag
+    # The old grace of 5 cannot absorb the provider delay.
+    outcome = evaluate_freshness(
+        dataset="silver.asx_index_5m",
+        last_event_ts=_syd(2026, 12, 14, 10, 35),
+        last_ingested_at=now,
+        now=now,
+        sla_minutes=5,
+        source_grace_minutes=5,
+    )
+    assert outcome.status == "STALE"
+    assert outcome.lag_minutes == 15.0
+
+
+def test_stale_still_caught_with_grace_20_when_producer_stalls() -> None:
+    # Producer stalls after the open: at 11:00 the newest bar is
+    # still 10:00. Grace 20 delays detection but does not hide it.
+    now = _syd(2026, 12, 14, 11, 0)
+    outcome = evaluate_freshness(
+        dataset="silver.asx_index_5m",
+        last_event_ts=_syd(2026, 12, 14, 10, 0),
+        last_ingested_at=_syd(2026, 12, 14, 10, 30),
+        now=now,
+        sla_minutes=5,
+        source_grace_minutes=20,
+    )
+    assert outcome.status == "STALE"
+    assert outcome.lag_minutes == 35.0
 
 
 def test_no_data_with_bar_due_and_without() -> None:
