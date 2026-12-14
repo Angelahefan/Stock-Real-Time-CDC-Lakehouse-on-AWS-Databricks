@@ -159,7 +159,7 @@ def test_load_slas_reads_repo_config() -> None:
     slas = load_slas(path)
     assert slas.dataset_sla_minutes["silver_asx_index_5m"] == 5
     assert slas.dataset_sla_minutes["gold_fact_asx_index_5m"] == 120
-    assert slas.source_grace_minutes == 20
+    assert slas.source_grace_minutes == 30
 
 
 def test_load_slas_rejects_bad_file(tmp_path: Path) -> None:
@@ -250,6 +250,49 @@ def test_stale_still_caught_with_grace_20_when_producer_stalls() -> None:
     )
     assert outcome.status == "STALE"
     assert outcome.lag_minutes == 35.0
+
+
+def test_fresh_with_yahoo_delay_30_and_grace_30() -> None:
+    # 2026-12-14 live state: Yahoo delay ~30 minutes after bar
+    # completion, so at a 14:15 check the newest Silver bar was
+    # 13:40 (35 minutes old) and advancing every 5 minutes. Grace
+    # 20 computed lag 10 > SLA 5 (STALE all afternoon); grace 30
+    # (config, approved 2026-12-14) makes it FRESH, tolerates one
+    # extra 5-minute slip, and still catches a stall.
+    now = _syd(2026, 12, 14, 14, 15)
+    for hour, minute, lag in ((13, 40, 0.0), (13, 35, 5.0)):
+        outcome = evaluate_freshness(
+            dataset="silver.asx_index_5m",
+            last_event_ts=_syd(2026, 12, 14, hour, minute),
+            last_ingested_at=now,
+            now=now,
+            sla_minutes=5,
+            source_grace_minutes=30,
+        )
+        assert outcome.status == "FRESH"
+        assert outcome.lag_minutes == lag
+    # Grace 20 cannot absorb this delay.
+    outcome = evaluate_freshness(
+        dataset="silver.asx_index_5m",
+        last_event_ts=_syd(2026, 12, 14, 13, 40),
+        last_ingested_at=now,
+        now=now,
+        sla_minutes=5,
+        source_grace_minutes=20,
+    )
+    assert outcome.status == "STALE"
+    assert outcome.lag_minutes == 10.0
+    # A stall (bar stuck at 13:30) still trips STALE under grace 30.
+    outcome = evaluate_freshness(
+        dataset="silver.asx_index_5m",
+        last_event_ts=_syd(2026, 12, 14, 13, 30),
+        last_ingested_at=now,
+        now=now,
+        sla_minutes=5,
+        source_grace_minutes=30,
+    )
+    assert outcome.status == "STALE"
+    assert outcome.lag_minutes == 10.0
 
 
 def test_no_data_with_bar_due_and_without() -> None:

@@ -283,7 +283,7 @@ for a new year.
 ### Freshness (`ops/freshness_checks.py`)
 
 Targets come from `config/data_slas.json`: Silver 5 minutes, Gold
-fact 120 minutes, source grace 5 minutes. These are independent of
+fact 120 minutes, source grace 30 minutes. These are independent of
 the 30-minute late-arrival classification in `config/asx_index.json`.
 
 ```bash
