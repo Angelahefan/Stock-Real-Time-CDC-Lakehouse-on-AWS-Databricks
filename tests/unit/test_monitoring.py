@@ -34,6 +34,7 @@ from asx_index.monitoring import (
     expected_session_slots,
     load_slas,
     most_recent_completed_session,
+    optional_closing_slots,
     reconcile_session,
     session_close,
     session_kind,
@@ -624,10 +625,35 @@ def test_reconcile_session_ok_gap_and_unexpected() -> None:
     comparison = reconcile_session(expected, actual)
     assert comparison.status == "GAP"
     assert len(comparison.missing) == 2
-    stray = datetime(2026, 12, 8, 5, 5, tzinfo=UTC)  # 16:05 AEDT, off-slot
+    stray = datetime(2026, 12, 8, 5, 10, tzinfo=UTC)  # 16:10 AEDT, off-slot
     comparison = reconcile_session(expected, list(expected) + [stray])
     assert comparison.status == "GAP"
     assert comparison.unexpected == (stray,)
+
+
+def test_reconcile_session_optional_closing_bars() -> None:
+    # 2026-12-11 live state: 72 session bars + 16:00/16:05 closing
+    # bars = actual 74, missing [] -> was GAP; allowlist makes it OK.
+    expected = expected_session_slots(TUE)
+    optional = optional_closing_slots(TUE)
+    assert len(optional) == 2
+    comparison = reconcile_session(expected, list(expected) + optional, optional)
+    assert comparison.status == "OK"
+    assert comparison.unexpected == ()
+    # Absent closing bars are not a gap either.
+    comparison = reconcile_session(expected, list(expected), optional)
+    assert comparison.status == "OK"
+    # A non-allowlisted extra bar still GAPs.
+    stray = optional[-1] + timedelta(minutes=5)
+    comparison = reconcile_session(
+        expected, list(expected) + optional + [stray], optional
+    )
+    assert comparison.status == "GAP"
+    assert comparison.unexpected == (stray,)
+    # Early-close allowlist shifts to 14:10/14:15 Sydney.
+    early_optional = optional_closing_slots(EARLY_CLOSE)
+    assert len(early_optional) == 2
+    assert optional_closing_slots(CHRISTMAS) == []
 
 
 # ---------------------------------------------------------------------------

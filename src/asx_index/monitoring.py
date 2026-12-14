@@ -150,6 +150,25 @@ def expected_session_slots(day: date) -> list[datetime]:
     return slots
 
 
+def optional_closing_slots(day: date) -> list[datetime]:
+    """Optional closing-auction bar starts (UTC) for one Sydney date.
+
+    Yahoo publishes two bars after continuous trading ends: at the
+    close (16:00 Sydney, covering 16:00-16:05) and close+5 (16:05,
+    covering the closing auction to ~16:10). They are real data but
+    not guaranteed, so EOD reconciliation allowlists them: present
+    is fine, absent is not a gap. Early-close days shift with
+    ``session_close`` (14:10/14:15). Closed/unverified: none.
+    """
+    if session_kind(day) in ("closed", "unverified"):
+        return []
+    close_dt = datetime.combine(day, session_close(day), tzinfo=SYDNEY_TZ)
+    return [
+        close_dt.astimezone(UTC),
+        (close_dt + timedelta(minutes=BAR_MINUTES)).astimezone(UTC),
+    ]
+
+
 def session_state(now: datetime) -> str:
     """``"before_open"`` | ``"in_session"`` | ``"after_close"`` |
     ``"non_trading_day"`` for an aware timestamp.
@@ -836,13 +855,17 @@ class ReconComparison:
 
 
 def reconcile_session(
-    expected_slots: list[datetime], actual_bar_ts: list[datetime]
+    expected_slots: list[datetime],
+    actual_bar_ts: list[datetime],
+    optional_slots: list[datetime] | None = None,
 ) -> ReconComparison:
     """Compare distinct Silver bar starts against expected slots.
 
     Missing slots are gaps to report; unexpected bars (in Silver for
-    the session but not an expected slot) are also reported. Neither
-    is ever fabricated or silently dropped.
+    the session but not an expected slot) are also reported, except
+    ``optional_slots`` (the closing-auction allowlist, see
+    ``optional_closing_slots``): present is accepted, absent is not
+    a gap. Neither is ever fabricated or silently dropped.
     """
     # Spark collect() returns naive datetimes; normalize both sides
     # so set membership never compares naive against aware.
@@ -852,8 +875,13 @@ def reconcile_session(
     actual = {
         ts for ts in (as_utc_aware(t) for t in actual_bar_ts) if ts is not None
     }
+    optional = {
+        ts
+        for ts in (as_utc_aware(t) for t in (optional_slots or []))
+        if ts is not None
+    }
     missing = tuple(sorted(expected - actual))
-    unexpected = tuple(sorted(actual - expected))
+    unexpected = tuple(sorted(actual - expected - optional))
     status = "OK" if not missing and not unexpected else "GAP"
     return ReconComparison(
         expected_count=len(expected),

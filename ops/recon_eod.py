@@ -56,6 +56,7 @@ from asx_index.monitoring import (
     evaluate_alerts,
     expected_session_slots,
     most_recent_completed_session,
+    optional_closing_slots,
     reconcile_session,
     session_kind,
 )
@@ -337,7 +338,9 @@ def run_reconciliation(
         for ts in read_silver(spark, catalog, trading_date)
         if as_utc_aware(ts) is not None
     ]
-    comparison = reconcile_session(expected, actual)
+    comparison = reconcile_session(
+        expected, actual, optional_closing_slots(trading_date)
+    )
     if comparison.status == "OK":
         row = _write(
             "OK",
@@ -533,7 +536,9 @@ def run_reconciliation(
         for ts in read_silver(spark, catalog, trading_date)
         if as_utc_aware(ts) is not None
     ]
-    comparison_after = reconcile_session(expected, actual_after)
+    comparison_after = reconcile_session(
+        expected, actual_after, optional_closing_slots(trading_date)
+    )
     coverage = read_gold(spark, catalog, trading_date, list(comparison.missing))
     still_missing = [
         ts for ts in comparison.missing if ts not in set(actual_after)
