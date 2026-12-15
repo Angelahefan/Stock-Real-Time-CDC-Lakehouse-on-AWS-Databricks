@@ -161,6 +161,9 @@ def test_load_slas_reads_repo_config() -> None:
     assert slas.dataset_sla_minutes["silver_asx_index_5m"] == 5
     assert slas.dataset_sla_minutes["gold_fact_asx_index_5m"] == 120
     assert slas.source_grace_minutes == 30
+    assert slas.dataset_first_evaluation_minutes == {
+        "gold_fact_asx_index_5m": 65
+    }
 
 
 def test_load_slas_rejects_bad_file(tmp_path: Path) -> None:
@@ -294,6 +297,37 @@ def test_fresh_with_yahoo_delay_30_and_grace_30() -> None:
     )
     assert outcome.status == "STALE"
     assert outcome.lag_minutes == 10.0
+
+
+def test_hourly_gold_not_judged_before_first_publish_window() -> None:
+    # 2026-12-15 live state: at 10:52 Gold still held yesterday's
+    # 16:05 close (its 11:00 run is the first that can contain
+    # today's bars), so lag computed to 1090m and STALE even though
+    # Silver was FRESH lag 0. With first evaluation at 11:05 the
+    # same state is NOT_APPLICABLE, and a Gold that still has not
+    # published by 11:05 alarms STALE as before.
+    yesterday_close = _syd(2026, 12, 14, 16, 5)
+    outcome = evaluate_freshness(
+        dataset="gold_fact_asx_index_5m",
+        last_event_ts=yesterday_close,
+        last_ingested_at=yesterday_close,
+        now=_syd(2026, 12, 15, 10, 52),
+        sla_minutes=120,
+        source_grace_minutes=30,
+        first_evaluation_minutes_after_open=65,
+    )
+    assert outcome.status == "NOT_APPLICABLE"
+    assert outcome.lag_minutes is None
+    outcome = evaluate_freshness(
+        dataset="gold_fact_asx_index_5m",
+        last_event_ts=yesterday_close,
+        last_ingested_at=yesterday_close,
+        now=_syd(2026, 12, 15, 11, 5),
+        sla_minutes=120,
+        source_grace_minutes=30,
+        first_evaluation_minutes_after_open=65,
+    )
+    assert outcome.status == "STALE"
 
 
 def test_no_data_with_bar_due_and_without() -> None:

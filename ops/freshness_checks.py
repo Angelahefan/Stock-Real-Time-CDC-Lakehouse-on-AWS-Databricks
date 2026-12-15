@@ -160,6 +160,9 @@ def run_freshness_checks(
                 now=checked_at,
                 sla_minutes=slas.dataset_sla_minutes[dataset],
                 source_grace_minutes=slas.source_grace_minutes,
+                first_evaluation_minutes_after_open=(
+                    slas.dataset_first_evaluation_minutes.get(dataset, 0)
+                ),
             )
         except Exception as exc:  # noqa: BLE001 - record ERROR, continue
             error = str(exc)

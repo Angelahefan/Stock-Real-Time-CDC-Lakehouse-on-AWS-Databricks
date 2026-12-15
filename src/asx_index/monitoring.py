@@ -217,6 +217,14 @@ class FreshnessSla:
 
     dataset_sla_minutes: dict[str, int]
     source_grace_minutes: int = 5
+    # Minutes after the open before a dataset is first judged.
+    # Hourly Gold cannot contain today's bars until its 11:00 run
+    # (the 10:00 run precedes Yahoo's first publishable bar), so
+    # judging it at 10:35 against yesterday's close false-alarms
+    # every morning (observed 2026-12-15: lag 1090m, STALE).
+    dataset_first_evaluation_minutes: dict[str, int] = field(
+        default_factory=dict
+    )
 
 
 def load_slas(path: str | Path) -> FreshnessSla:
@@ -231,6 +239,7 @@ def load_slas(path: str | Path) -> FreshnessSla:
     if not isinstance(freshness, dict) or not freshness:
         raise ValueError("data_slas.json must contain a 'freshness' object")
     sla: dict[str, int] = {}
+    first_evaluation: dict[str, int] = {}
     for dataset, spec in freshness.items():
         if not isinstance(spec, dict) or "sla_minutes" not in spec:
             raise ValueError(f"data_slas.json: {dataset!r} needs sla_minutes")
@@ -241,10 +250,22 @@ def load_slas(path: str | Path) -> FreshnessSla:
                 f"positive integer, got {minutes!r}"
             )
         sla[dataset] = minutes
+        delay = spec.get("first_evaluation_minutes_after_open", 0)
+        if not isinstance(delay, int) or isinstance(delay, bool) or delay < 0:
+            raise ValueError(
+                f"data_slas.json: {dataset!r} "
+                "first_evaluation_minutes_after_open must be >= 0"
+            )
+        if delay:
+            first_evaluation[dataset] = delay
     grace = raw.get("source_grace_minutes", 5)
     if not isinstance(grace, int) or isinstance(grace, bool) or grace < 0:
         raise ValueError("data_slas.json: source_grace_minutes must be >= 0")
-    return FreshnessSla(dataset_sla_minutes=sla, source_grace_minutes=grace)
+    return FreshnessSla(
+        dataset_sla_minutes=sla,
+        source_grace_minutes=grace,
+        dataset_first_evaluation_minutes=first_evaluation,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +309,7 @@ def evaluate_freshness(
     now: datetime,
     sla_minutes: int,
     source_grace_minutes: int = 5,
+    first_evaluation_minutes_after_open: int = 0,
 ) -> FreshnessOutcome:
     """Evaluate freshness for one dataset at ``now`` (aware UTC).
 
@@ -328,6 +350,35 @@ def evaluate_freshness(
             session_state=state,
             details=f"outside applicable session ({state})",
         )
+    if first_evaluation_minutes_after_open:
+        local_now = now.astimezone(SYDNEY_TZ)
+        session_start = datetime.combine(
+            local_now.date(), SESSION_START, tzinfo=SYDNEY_TZ
+        )
+        first_evaluation = session_start + timedelta(
+            minutes=first_evaluation_minutes_after_open
+        )
+        if now < first_evaluation:
+            # Publish-cadence-aware: an hourly dataset has had no
+            # chance to publish today's bars yet, so yesterday's
+            # close is not stale. Judging resumes at
+            # first_evaluation, so a genuinely broken first publish
+            # still alarms then.
+            return FreshnessOutcome(
+                dataset=dataset,
+                status=NOT_APPLICABLE,
+                checked_at=now,
+                last_event_ts=last_event_ts,
+                last_ingested_at=last_ingested_at,
+                lag_minutes=None,
+                ingestion_lag_minutes=ingestion_lag,
+                sla_minutes=sla_minutes,
+                session_state=state,
+                details=(
+                    "before first evaluation window "
+                    f"({first_evaluation.isoformat()})"
+                ),
+            )
     if last_event_ts is None:
         local_now = now.astimezone(SYDNEY_TZ)
         day = local_now.date()
