@@ -236,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.catalog,
                     run_id=args.replay_run_id,
                     approved_override=args.reprocess_approved,
+                    spark=spark,
                 )
                 if summary.get("conflicts"):
                     # Defensive: revalidation already checked
@@ -268,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
                     _one_row_batch(spark, row),
                     args.catalog,
                     run_id=args.replay_run_id,
+                    spark=spark,
                 )
                 update_quarantine_status(
                     spark,

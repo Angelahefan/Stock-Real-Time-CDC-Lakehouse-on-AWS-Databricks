@@ -605,6 +605,7 @@ def _default_backfill_fn(spark: Any, catalog: str):
                     catalog_,
                     run_id=run_id,
                     approved_override=approved_override,
+                    spark=spark,
                 )
             ),
             apply_gold_fn=_apply_gold_fn(spark, catalog),

@@ -295,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
                     catalog,
                     run_id=run_id,
                     approved_override=approved_override,
+                    spark=spark,
                 )
             ),
             apply_gold_fn=_apply_gold_fn(spark, args.catalog),
