@@ -126,15 +126,16 @@ def test_completed_bar_cutoff_with_publication_lag() -> None:
 
 def test_dst_end_april_converts_correctly() -> None:
     # DST ends first Sunday of April 2026 (Apr 5, 03:00 -> 02:00).
-    # Friday Apr 3 is still AEDT (+11); Monday Apr 6 is AEST (+10).
-    friday = make_frame([good_row(sydney_dt(2026, 4, 3, 10, 0))])
-    monday = make_frame([good_row(sydney_dt(2026, 4, 6, 10, 0))])
-    now = datetime(2026, 4, 7, 0, 0, tzinfo=UTC)
-    assert normalize_bars(friday, SYMBOL, now).bars[0].bar_ts == datetime(
-        2026, 4, 2, 23, 0, tzinfo=UTC
+    # Thursday Apr 2 is still AEDT (+11; Apr 3 is Good Friday holiday);
+    # Tuesday Apr 7 is AEST (+10; Apr 6 is Easter Monday).
+    thursday = make_frame([good_row(sydney_dt(2026, 4, 2, 10, 0))])
+    tuesday = make_frame([good_row(sydney_dt(2026, 4, 7, 10, 0))])
+    now = datetime(2026, 4, 8, 0, 0, tzinfo=UTC)
+    assert normalize_bars(thursday, SYMBOL, now).bars[0].bar_ts == datetime(
+        2026, 4, 1, 23, 0, tzinfo=UTC
     )
-    assert normalize_bars(monday, SYMBOL, now).bars[0].bar_ts == datetime(
-        2026, 4, 6, 0, 0, tzinfo=UTC
+    assert normalize_bars(tuesday, SYMBOL, now).bars[0].bar_ts == datetime(
+        2026, 4, 7, 0, 0, tzinfo=UTC
     )
 
 
