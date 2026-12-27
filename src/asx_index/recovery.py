@@ -38,6 +38,7 @@ from asx_index.errors import (
     RunLockError,
     SourceCoverageError,
 )
+from asx_index.monitoring import session_close, session_kind
 from asx_index.ops import ACTIVE_RUN_STATUSES
 from asx_index.parse import SYDNEY_TZ
 
@@ -181,9 +182,9 @@ def expected_session_slots(start: datetime, end: datetime) -> list[datetime]:
     day = start.astimezone(SYDNEY_TZ).date()
     last_day = end.astimezone(SYDNEY_TZ).date()
     while day <= last_day:
-        if day.weekday() < 5:  # Monday–Friday
+        if session_kind(day) not in ("closed", "unverified"):
             slot = datetime.combine(day, SESSION_START, tzinfo=SYDNEY_TZ)
-            close = datetime.combine(day, SESSION_END, tzinfo=SYDNEY_TZ)
+            close = datetime.combine(day, session_close(day), tzinfo=SYDNEY_TZ)
             while slot < close:
                 slot_utc = slot.astimezone(UTC)
                 if start <= slot_utc < end:

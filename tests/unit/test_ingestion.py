@@ -436,3 +436,27 @@ def test_default_replay_days_constant() -> None:
 def test_load_config_rejects_missing_file() -> None:
     with pytest.raises(ConfigError):
         load_config("/definitely/not/a/real/config.json")
+
+
+def test_in_session_early_close_and_holiday(config) -> None:
+    # 2026-12-24 early close 14:10 Sydney: 14:20 in grace, 15:45 not.
+    assert in_session(datetime(2026, 12, 24, 3, 20, tzinfo=UTC), config) is True
+    assert in_session(datetime(2026, 12, 24, 4, 45, tzinfo=UTC), config) is False
+    # 2026-12-31 same; 2026-12-25 Christmas closed all day.
+    assert in_session(datetime(2026, 12, 31, 4, 45, tzinfo=UTC), config) is False
+    assert in_session(datetime(2026, 12, 25, 0, 0, tzinfo=UTC), config) is False
+
+
+def test_normalize_drops_post_early_close_bar() -> None:
+    rows = [
+        (sydney_dt(2026, 12, 24, 14, 5), 8500.0, 8510.0, 8495.0, 8505.0, None),
+        (sydney_dt(2026, 12, 24, 14, 10), 8500.0, 8510.0, 8495.0, 8505.0, None),
+        (sydney_dt(2026, 12, 24, 15, 45), 8500.0, 8510.0, 8495.0, 8505.0, None),
+    ]
+    result = normalize_bars(
+        make_frame(rows), SYMBOL, datetime(2026, 12, 24, 6, 0, tzinfo=UTC)
+    )
+    assert len(result.bars) == 2
+    assert [r.reason for r in result.rejected] == [
+        "bar outside calendar session (post-close)"
+    ]

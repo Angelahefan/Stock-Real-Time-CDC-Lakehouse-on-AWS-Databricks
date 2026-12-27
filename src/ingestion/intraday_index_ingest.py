@@ -72,6 +72,7 @@ from asx_index.errors import (
     YAHOO_MAX_ATTEMPTS,
     retry_with_budget,
 )
+from asx_index.monitoring import session_close, session_kind
 
 DEFAULT_BOOTSTRAP_SERVERS = "localhost:9092"
 
@@ -234,18 +235,20 @@ def _parse_session_time(value: str) -> dt_time:
 def in_session(now_utc: datetime, config: dict) -> bool:
     """True when ``now_utc`` falls in the Sydney trading session.
 
-    Weekdays only, 10:00-16:00 ``Australia/Sydney`` plus a short post-close
-    grace (see ``FETCH_GRACE_AFTER_CLOSE_MINUTES``). Never assumes how many
-    bars a day must contain: holidays and shortened sessions simply yield
-    fewer (possibly zero) bars.
+    Weekdays only, 10:00 to the calendar close ``Australia/Sydney``
+    (16:00, or 14:10 on ASX early-close days such as 24/31 Dec) plus a
+    short post-close grace (see ``FETCH_GRACE_AFTER_CLOSE_MINUTES``).
+    Holidays/weekends are closed. Polling until 16:30 on an early-close
+    day let Yahoo's stray post-close bars (2026-12-24 15:45) into
+    Silver and failed EOD reconciliation.
     """
     from zoneinfo import ZoneInfo
 
     sydney_now = now_utc.astimezone(ZoneInfo(config["timezone"]))
-    if sydney_now.weekday() >= 5:  # Saturday / Sunday
+    if session_kind(sydney_now.date()) in ("closed", "unverified"):
         return False
     start = _parse_session_time(config["session_start"])
-    end = _parse_session_time(config["session_end"])
+    end = session_close(sydney_now.date())
     end_with_grace = (
         datetime.combine(sydney_now.date(), end)
         + timedelta(minutes=FETCH_GRACE_AFTER_CLOSE_MINUTES)
@@ -441,6 +444,22 @@ def normalize_bars(
         ):
             result.rejected.append(
                 RejectedRow(label, "bar start is not 5-minute aligned")
+            )
+            continue
+        # Drop bars outside the calendar session (early-close days:
+        # anything after close+5; closed days: everything). Optional
+        # closing-auction bars at close/close+5 are kept.
+        from zoneinfo import ZoneInfo
+
+        bar_day = bar_ts.astimezone(ZoneInfo(source_timezone)).date()
+        if session_kind(bar_day) in ("closed", "unverified") or (
+            bar_ts
+            > datetime.combine(bar_day, session_close(bar_day),
+                               tzinfo=ZoneInfo(source_timezone)).astimezone(UTC)
+            + timedelta(minutes=5)
+        ):
+            result.rejected.append(
+                RejectedRow(label, "bar outside calendar session (post-close)")
             )
             continue
         open_v = _finite_float(opens.iloc[pos])

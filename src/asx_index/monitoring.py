@@ -159,10 +159,25 @@ def optional_closing_slots(day: date) -> list[datetime]:
     not guaranteed, so EOD reconciliation allowlists them: present
     is fine, absent is not a gap. Early-close days shift with
     ``session_close`` (14:10/14:15). Closed/unverified: none.
+
+    Early-close days additionally allowlist every 5-minute slot from
+    the early close through the normal close+5 (16:05): Yahoo still
+    published a stray 15:45 bar on 2026-12-24 (actual 53 vs expected
+    50), which failed EOD reconciliation on 24/25 Dec. Those bars are
+    tolerated if already ingested, never expected; the producer now
+    filters them out at source (see ingestion session guard).
     """
-    if session_kind(day) in ("closed", "unverified"):
+    kind = session_kind(day)
+    if kind in ("closed", "unverified"):
         return []
     close_dt = datetime.combine(day, session_close(day), tzinfo=SYDNEY_TZ)
+    if kind == "early_close":
+        normal_close = datetime.combine(day, SESSION_END, tzinfo=SYDNEY_TZ)
+        slots, slot = [], close_dt
+        while slot <= normal_close + timedelta(minutes=BAR_MINUTES):
+            slots.append(slot.astimezone(UTC))
+            slot += timedelta(minutes=BAR_MINUTES)
+        return slots
     return [
         close_dt.astimezone(UTC),
         (close_dt + timedelta(minutes=BAR_MINUTES)).astimezone(UTC),

@@ -684,9 +684,16 @@ def test_reconcile_session_optional_closing_bars() -> None:
     )
     assert comparison.status == "GAP"
     assert comparison.unexpected == (stray,)
-    # Early-close allowlist shifts to 14:10/14:15 Sydney.
+    # Early-close allowlist covers 14:10 through normal close+5
+    # (16:05), tolerating Yahoo's stray 2026-12-24 15:45 bar.
     early_optional = optional_closing_slots(EARLY_CLOSE)
-    assert len(early_optional) == 2
+    assert datetime(2026, 12, 24, 4, 45, tzinfo=UTC) in early_optional
+    comparison = reconcile_session(
+        expected_session_slots(EARLY_CLOSE),
+        expected_session_slots(EARLY_CLOSE) + early_optional,
+        early_optional,
+    )
+    assert comparison.status == "OK"
     assert optional_closing_slots(CHRISTMAS) == []
 
 
