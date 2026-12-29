@@ -1,0 +1,32 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "IcebergMirrorReadOnly",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+      "Resource": "arn:aws:s3:::databricks-stock-stream/iceberg/asx/*"
+    },
+    {
+      "Sid": "IcebergMirrorList",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::databricks-stock-stream",
+      "Condition": {"StringLike": {"s3:prefix": ["iceberg/asx/*"]}}
+    },
+    {
+      "Sid": "GlueReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase", "glue:GetDatabases",
+        "glue:GetTable", "glue:GetTables",
+        "glue:GetPartition", "glue:GetPartitions"
+      ],
+      "Resource": [
+        "arn:aws:glue:ap-southeast-2:<AWS_ACCOUNT_ID>:catalog",
+        "arn:aws:glue:ap-southeast-2:<AWS_ACCOUNT_ID>:database/asx_gold",
+        "arn:aws:glue:ap-southeast-2:<AWS_ACCOUNT_ID>:table/asx_gold/*"
+      ]
+    }
+  ]
+}

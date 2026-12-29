@@ -576,3 +576,14 @@ Do this during ASX market hours (10:00–16:00 Sydney), in order:
 | `asx_eod_reconciliation` | After-close session reconciliation | 17:00 Mon–Fri, Australia/Sydney |
 | `asx_historical_backfill` | Manual, dry-run-first backfill | **None — manual only** |
 | `asx_integration_test` | Deployment smoke test | On deploy / manual |
+
+## Iceberg multi-engine mirror (Gold daily, planned)
+
+Gold stays Delta in Databricks (single writer). After EOD
+reconciliation passes, `ops/publish_iceberg_mirror.py` republishes
+the most recent 5 trading days of `gold.agg_daily_asx_index` as a
+native Apache Iceberg table on S3 registered in AWS Glue
+(`asx_gold.agg_daily_asx_index`), so Snowflake and Athena read the
+same table read-only. Design, IAM and rollout steps:
+`docs/iceberg-multi-engine.md`. Publisher dependencies are separate:
+`requirements-iceberg.txt`.

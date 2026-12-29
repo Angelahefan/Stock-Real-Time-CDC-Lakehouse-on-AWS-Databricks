@@ -1,0 +1,3 @@
+# Publisher-only dependencies (GitHub Actions publish job + sandbox).
+# Kept out of requirements.txt so Databricks/producer installs stay lean.
+pyiceberg[glue,s3fs,pyarrow]==0.9.1
