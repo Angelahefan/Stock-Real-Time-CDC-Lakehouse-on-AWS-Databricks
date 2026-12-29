@@ -18,6 +18,7 @@
       "Sid": "GlueReadOnly",
       "Effect": "Allow",
       "Action": [
+        "glue:GetCatalog",
         "glue:GetDatabase", "glue:GetDatabases",
         "glue:GetTable", "glue:GetTables",
         "glue:GetPartition", "glue:GetPartitions"

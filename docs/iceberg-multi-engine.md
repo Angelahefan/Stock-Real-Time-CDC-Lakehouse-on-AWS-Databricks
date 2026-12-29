@@ -1,7 +1,7 @@
 # ASX Pipeline Iceberg 多引擎架构设计
 
-日期：2026-12-27
-状态：设计稿，未实施，未验证 runtime
+日期：2026-12-27（状态更新 2026-12-29）
+状态：路线 C 已实施。2026-12-29 手动 dispatch 首次发布成功，Athena 与 Snowflake 均已读到 `asx_gold.agg_daily_asx_index`（Snowflake 经 external volume `asx_iceberg_vol` + Glue catalog integration `asx_glue_int` + linked database `asx_lake`，只读）。定时发布（17:30 Sydney）尚未验证——首次为手动触发，schedule 触发待观察。
 对象：`Angelahefan/Stock-Real-Time-CDC-Lakehouse-on-AWS-Databricks`，本地 `~/workspace/asx-skeleton`
 
 ## 1. 结论先行
