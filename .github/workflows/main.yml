@@ -1,0 +1,55 @@
+# Proposed workflow: Angela creates this manually as
+# .github/workflows/publish-iceberg.yml (Muse App cannot write
+# workflow files). Cron is UTC: 06:30 UTC = 17:30 AEDT (summer).
+# In AEST (winter) this fires 16:30 Sydney, before EOD reconciliation
+# finishes; the publisher's reconciliation gate then blocks safely,
+# but the mirror would not update that day. Switch to 07:30 UTC for
+# AEST, or trigger via EventBridge Scheduler with a Sydney timezone
+# (pattern already used in the Salesforce project).
+name: publish-iceberg
+
+on:
+  schedule:
+    - cron: "30 6 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Manual backfill start date (YYYY-MM-DD, optional)"
+        required: false
+      end:
+        description: "Manual backfill end date (YYYY-MM-DD, optional)"
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-iceberg
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-iceberg.txt
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ICEBERG_PUBLISHER_ROLE_ARN }}
+          aws-region: ap-southeast-2
+      - name: Publish Gold daily to Iceberg mirror
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_PUBLISH_TOKEN }}
+          DATABRICKS_WAREHOUSE_ID: ${{ secrets.DATABRICKS_WAREHOUSE_ID }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: |
+          args=""
+          [ -n "$START" ] && args="$args --start $START"
+          [ -n "$END" ] && args="$args --end $END"
+          python -m ops.publish_iceberg_mirror --catalog-type glue $args
