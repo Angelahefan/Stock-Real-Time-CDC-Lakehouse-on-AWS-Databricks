@@ -124,12 +124,17 @@ class PyIcebergMirror:
         )
 
         try:
-            self._catalog.create_namespace(self._namespace)
-        except NamespaceAlreadyExistsError:
-            pass
-        try:
             return self._catalog.load_table(self.identifier)
         except NoSuchTableError:
+            # Only create the namespace on first publish. Calling
+            # create_namespace unconditionally makes Glue attempt
+            # CreateDatabase on every run, which a least-privilege
+            # publisher role (no glue:CreateDatabase) is denied --
+            # AccessDeniedException, not NamespaceAlreadyExistsError.
+            try:
+                self._catalog.create_namespace(self._namespace)
+            except NamespaceAlreadyExistsError:
+                pass
             kwargs: dict[str, Any] = {
                 "schema": _iceberg_schema(),
                 "partition_spec": _partition_spec(),

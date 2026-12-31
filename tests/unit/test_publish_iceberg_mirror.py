@@ -178,6 +178,30 @@ def test_row_validation_rejects_bad_ohlc():
 
 # --- Real PyIceberg round-trip (local catalog, real Iceberg files) ---
 
+def test_ensure_table_does_not_create_namespace_when_table_exists():
+    # Regression 2026-12-31: unconditional create_namespace made Glue
+    # attempt CreateDatabase on every scheduled publish; the
+    # least-privilege publisher role has no glue:CreateDatabase, so
+    # runs failed with AccessDeniedException even though asx_gold and
+    # the table already existed.
+    pytest.importorskip("pyiceberg")
+    from asx_index.iceberg_mirror import PyIcebergMirror
+
+    class Catalog:
+        def load_table(self, identifier):
+            return "TABLE"
+
+        def create_namespace(self, namespace):
+            raise AssertionError("create_namespace must not be called")
+
+    mirror = PyIcebergMirror.__new__(PyIcebergMirror)
+    mirror._catalog = Catalog()
+    mirror._namespace = "asx_gold"
+    mirror._table_name = "agg_daily_asx_index"
+    mirror._location = None
+    assert mirror._ensure_table() == "TABLE"
+
+
 pyiceberg = pytest.importorskip("pyiceberg")
 pytest.importorskip("pyarrow")
 
